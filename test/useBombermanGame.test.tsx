@@ -374,6 +374,40 @@ describe("roaming power-ups", () => {
     }
   });
 
+  it("never spawns on top of a live enemy", () => {
+    // Spawn (1,1) is walled off into its own single-cell pocket -- (2,1) is
+    // never listed, so it stays a wall -- and the enemy lives in a separate
+    // corridor at x=3..7. Otherwise a stationary player plus a hunting enemy
+    // in the same short corridor simply plays out a normal death after a few
+    // ticks (confirmed by running it: three hits, game over, and the roaming
+    // timer correctly stops once status leaves "playing" -- masking the very
+    // thing this test exists to check). Isolating the two lets the enemy
+    // range over the roaming spawn pool for the full run without ever
+    // reaching the player, since chase pathfinding fails through solid walls.
+    const grid = testGrid([
+      { x: 1, y: 1 },
+      { x: 3, y: 1 }, { x: 4, y: 1 }, { x: 5, y: 1 },
+      { x: 6, y: 1 }, { x: 7, y: 1, brick: true },
+    ]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 5, y: 1, fromX: 5, fromY: 1 }]));
+    const { result } = renderHook(() => useBombermanGame());
+
+    let checked = 0;
+    for (let i = 0; i < 30; i++) {
+      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      const drop = result.current.powerUpDrops[0];
+      // legal tiles are scarce on this tiny board, so a spawn can genuinely be
+      // skipped some ticks (chooseRoamingTile returning null) -- that's fine,
+      // this test only cares about the ticks where one actually appeared
+      if (!drop) continue;
+      checked++;
+      const alive = result.current.enemies.filter((e) => e.state === "alive");
+      expect(alive.some((e) => e.x === drop.x && e.y === drop.y)).toBe(false);
+    }
+    expect(checked).toBeGreaterThan(10); // the scenario genuinely exercised spawns
+  });
+
   it("is collectable, and the timer keeps running afterwards", () => {
     vi.mocked(makeGrid).mockReturnValue(roamingGrid());
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
