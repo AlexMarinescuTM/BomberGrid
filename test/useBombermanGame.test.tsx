@@ -6,6 +6,7 @@ import type { CellType, Enemy } from "../src/bomberman.types";
 import * as blast from "../src/blast";
 import * as bombPickups from "../src/bombPickups";
 import { BOMB_KICK_MS } from "../src/bombKick";
+import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 
 // The hook creates its own board via gridGeneration, with random crate
 // placement -- unusable for assertions that need a known layout. Mocked so
@@ -291,6 +292,158 @@ describe("kicked bombs and enemies", () => {
     }
     expect(moved).toBe(true); // the kick genuinely engaged, it isn't just sitting at (2,1)
     expect(result.current.bombs[0].dir).toBeNull(); // corridor is finite -- it settles by now
+  });
+});
+
+describe("roaming power-ups", () => {
+  /** A 5x1 open corridor plus a crate, so there are several legal spawn tiles. */
+  const roamingGrid = () =>
+    testGrid([
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 },
+      { x: 4, y: 1 }, { x: 5, y: 1 }, { x: 6, y: 1, brick: true },
+    ]);
+
+  it("nothing appears until the 10s mark, then exactly one does", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS - 100));
+    expect(result.current.powerUpDrops).toHaveLength(0); // board stays clean
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(result.current.powerUpDrops).toHaveLength(1);
+  });
+
+  it("only ever one is in play -- each replaces the last", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    for (let i = 0; i < 6; i++) {
+      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      expect(result.current.powerUpDrops).toHaveLength(1);
+    }
+  });
+
+  it("each replacement is a different kind, in a different place", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    let previous: { x: number; y: number; kind: string } | null = null;
+    for (let i = 0; i < 8; i++) {
+      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      const drop = result.current.powerUpDrops[0];
+      expect(drop).toBeDefined();
+      if (previous) {
+        expect(drop.kind).not.toBe(previous.kind); // rule (b): a *different* power-up
+        expect(`${drop.x},${drop.y}`).not.toBe(`${previous.x},${previous.y}`); // ...in another place
+      }
+      previous = { x: drop.x, y: drop.y, kind: drop.kind };
+    }
+  });
+
+  it("never lands on a wall or a crate", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    for (let i = 0; i < 15; i++) {
+      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      const drop = result.current.powerUpDrops[0];
+      // rule (a): open floor only, neither destructible nor indestructible box
+      expect(result.current.grid[drop.y][drop.x]).toBe("empty");
+    }
+  });
+
+  it("never spawns on top of a live bomb", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    // keep a bomb on the board across a spawn by re-laying one as they detonate
+    for (let i = 0; i < 12; i++) {
+      if (result.current.bombs.length === 0 && result.current.bombsAvailable > 0) pressSpace();
+      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      const drop = result.current.powerUpDrops.at(-1);
+      if (!drop) continue;
+      for (const b of result.current.bombs) {
+        expect(b.x === drop.x && b.y === drop.y).toBe(false);
+      }
+    }
+  });
+
+  it("is collectable, and the timer keeps running afterwards", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    const drop = result.current.powerUpDrops[0];
+    expect(result.current.player).toEqual({ x: 1, y: 1 }); // never spawns underfoot
+
+    // walk right until standing on it (the corridor runs left to right)
+    for (let i = 0; i < drop.x - 1; i++) pressKeyTap("ArrowRight");
+    expect(result.current.player).toEqual({ x: drop.x, y: drop.y });
+    expect(result.current.activePowerUps.some((a) => a.kind === drop.kind)).toBe(true);
+    expect(result.current.powerUpDrops).toHaveLength(0); // consumed
+
+    // the cadence is unaffected by collection -- the next one still turns up
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    expect(result.current.powerUpDrops).toHaveLength(1);
+  });
+
+  it("a collected power-up is never resurrected by the next swap", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    const collected = result.current.powerUpDrops[0];
+    for (let i = 0; i < collected.x - 1; i++) pressKeyTap("ArrowRight");
+    expect(result.current.powerUpDrops).toHaveLength(0);
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    expect(result.current.powerUpDrops.some((d) => d.id === collected.id)).toBe(false);
+    expect(result.current.powerUpDrops).toHaveLength(1);
+  });
+
+  it("restart clears the roaming drop and begins the cadence again", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS)); // first spawn
+    expect(result.current.powerUpDrops).toHaveLength(1);
+
+    // restart deliberately lands MID-cycle, not on a spawn boundary: that is
+    // what makes the next assertion able to tell a restarted clock from one
+    // that simply carried on running to its original schedule.
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS / 2));
+    act(() => result.current.restart());
+    expect(result.current.powerUpDrops).toHaveLength(0);
+
+    // the old schedule would have fired half a cycle ago; a properly restarted
+    // one has not come round yet
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS - 100));
+    expect(result.current.powerUpDrops).toHaveLength(0);
+
+    act(() => vi.advanceTimersByTime(200));
+    expect(result.current.powerUpDrops).toHaveLength(1);
+  });
+
+  it("stops once the round is over", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    // no enemies alive -> the win check ends the round immediately
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }])
+    );
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.status).toBe("won");
+
+    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS * 3));
+    expect(result.current.powerUpDrops).toHaveLength(0);
   });
 });
 
