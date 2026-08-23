@@ -724,6 +724,9 @@ export function useBombermanGame() {
         ...powerUpDropsRef.current
           .filter((d) => d.id !== roamingIdRef.current)
           .map((d) => ({ x: d.x, y: d.y })),
+        ...enemiesRef.current
+          .filter((e) => e.state === "alive")
+          .map((e) => ({ x: e.x, y: e.y })),
       ];
 
       const tile = chooseRoamingTile({

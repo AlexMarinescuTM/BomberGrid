@@ -1,10 +1,8 @@
-import {
-  BOMB_PICKUP_CHANCE,
-  CRATE_DROP_CHANCE,
-} from "./bomberman.types";
+import { BOMB_PICKUP_CHANCE, CRATE_DROP_CHANCE } from "./bomberman.types";
 import type { Pos } from "./bomberman.types";
 import { POWERUP_KINDS } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
+import { pickRandom } from "./randomPick";
 
 /** What a destroyed crate left behind: a spare bomb, or one of the power-ups. */
 export type CrateDropKind = "bomb" | PowerUpKind;
@@ -54,19 +52,14 @@ export function chooseCrateDrops({
     const r = roll();
     if (r < BOMB_PICKUP_CHANCE) {
       drops.push({ x: c.x, y: c.y, kind: "bomb" });
-    } else if (r < CRATE_DROP_CHANCE) {
-      const i = Math.min(
-        POWERUP_KINDS.length - 1,
-        Math.floor(roll() * POWERUP_KINDS.length)
-      );
-      drops.push({ x: c.x, y: c.y, kind: POWERUP_KINDS[i] });
+    } else if (r < BOMB_PICKUP_CHANCE + CRATE_POWERUP_CHANCE) {
+      drops.push({ x: c.x, y: c.y, kind: pickRandom(POWERUP_KINDS, roll) });
     }
   }
 
   const wouldBeStranded = bombsAvailable === 0 && survivingPickupCount === 0;
   if (wouldBeStranded && !drops.some((d) => d.kind === "bomb") && brickCells.length > 0) {
-    const pick =
-      brickCells[Math.min(brickCells.length - 1, Math.floor(roll() * brickCells.length))];
+    const pick = pickRandom(brickCells, roll);
     // that crate may already have rolled a power-up; the bomb takes the tile,
     // since being able to move at all beats any power-up
     const clash = drops.findIndex((d) => d.x === pick.x && d.y === pick.y);

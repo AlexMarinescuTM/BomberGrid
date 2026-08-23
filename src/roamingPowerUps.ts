@@ -1,6 +1,7 @@
 import type { CellType, Pos } from "./bomberman.types";
 import { POWERUP_KINDS } from "./powerUps";
 import type { PowerUpDrop, PowerUpKind } from "./powerUps";
+import { pickRandom } from "./randomPick";
 
 // ---------------------------------------------------------------------------
 // Roaming power-ups.
@@ -69,7 +70,7 @@ export function chooseRoamingTile({
     ? tiles.filter((t) => t.x !== avoid.x || t.y !== avoid.y)
     : tiles;
   const pool = elsewhere.length > 0 ? elsewhere : tiles;
-  return pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))];
+  return pickRandom(pool, roll);
 }
 
 /**
@@ -106,5 +107,5 @@ export function nextRoamingKind(
     : POWERUP_KINDS;
   // guards the degenerate single-kind roster, where "different" is impossible
   const pool = others.length > 0 ? others : POWERUP_KINDS;
-  return pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))];
+  return pickRandom(pool, roll);
 }
