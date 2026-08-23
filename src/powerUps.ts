@@ -4,6 +4,7 @@ import {
   PIERCE_BLAST_CRATES,
   PIERCE_BLAST_RANGE,
 } from "./bomberman.types";
+import { pickRandom } from "./randomPick";
 
 // ---------------------------------------------------------------------------
 // Power-ups dropped by dying enemies and by destroyed crates.
@@ -52,11 +53,7 @@ export type ActivePowerUp = { kind: PowerUpKind; expiresAt: number };
  */
 export function rollEnemyDrop(roll: () => number = Math.random): PowerUpKind | null {
   if (roll() >= ENEMY_DROP_CHANCE) return null;
-  const i = Math.min(
-    POWERUP_KINDS.length - 1,
-    Math.floor(roll() * POWERUP_KINDS.length)
-  );
-  return POWERUP_KINDS[i];
+  return pickRandom(POWERUP_KINDS, roll);
 }
 
 /** Blast dimensions for the current loadout. */

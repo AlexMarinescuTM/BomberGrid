@@ -43,7 +43,13 @@ import {
   hasPowerUp,
   rollEnemyDrop,
 } from "./powerUps";
-import type { ActivePowerUp, PowerUpDrop } from "./powerUps";
+import type { ActivePowerUp, PowerUpDrop, PowerUpKind } from "./powerUps";
+import {
+  ROAMING_POWERUP_MS,
+  chooseRoamingTile,
+  nextRoamingKind,
+  swapRoamingDrop,
+} from "./roamingPowerUps";
 
 export function useBombermanGame() {
   const initialGridRef = useRef<CellType[][] | null>(null);
@@ -106,6 +112,12 @@ export function useBombermanGame() {
   // where the player is sliding from, and when that slide started
   const playerFromRef = useRef<Pos>(PLAYER_SPAWN);
   const playerMovedAtRef = useRef(0);
+  // the single roaming power-up in play: which drop it is, so it can be swept
+  // away when its replacement lands, plus where and what it was so the next one
+  // is somewhere else and something else
+  const roamingIdRef = useRef<number | null>(null);
+  const roamingTileRef = useRef<Pos | null>(null);
+  const roamingKindRef = useRef<PowerUpKind | null>(null);
 
   // --- movement: held direction keys drive a fixed-tick walk, same cadence style as
   // enemies, but the first step of a press fires immediately (no tick to wait out) so
@@ -682,8 +694,69 @@ export function useBombermanGame() {
     const hit = powerUpDrops.find((d) => d.x === player.x && d.y === player.y);
     if (!hit) return;
     setActivePowerUps((active) => applyPowerUp(active, hit.kind, Date.now()));
-    setPowerUpDrops((ds) => ds.filter((d) => d.id !== hit.id));
+    // published synchronously, like every other write to this ref: the roaming
+    // power-up timer rebuilds the list from it, so leaving it stale until the
+    // next render would let it resurrect a drop that was just collected
+    const remaining = powerUpDropsRef.current.filter((d) => d.id !== hit.id);
+    powerUpDropsRef.current = remaining;
+    setPowerUpDrops(remaining);
   }, [player, powerUpDrops, status]);
+
+  // --- roaming power-ups ---
+  // One power-up wanders the board on its own clock, independently of anything
+  // crates or enemies drop: the first appears ROAMING_POWERUP_MS into the round,
+  // and each subsequent one replaces it -- a different kind, somewhere else --
+  // so exactly one is ever in play. Keyed on roundKey as well as status, so a
+  // restart begins the cadence again from zero.
+  useEffect(() => {
+    if (status !== "playing") return;
+    const t = setInterval(() => {
+      if (statusRef.current !== "playing") return;
+      const now = Date.now();
+
+      // A tile holds one thing, so everything already standing on the board is
+      // off-limits -- including the player, who would otherwise collect a drop
+      // the instant it materialised under their feet.
+      const blocked: Pos[] = [
+        playerRef.current,
+        ...bombsRef.current.map((b) => ({ x: b.x, y: b.y })),
+        ...pickupsRef.current.map((p) => ({ x: p.x, y: p.y })),
+        ...powerUpDropsRef.current
+          .filter((d) => d.id !== roamingIdRef.current)
+          .map((d) => ({ x: d.x, y: d.y })),
+        ...enemiesRef.current
+          .filter((e) => e.state === "alive")
+          .map((e) => ({ x: e.x, y: e.y })),
+      ];
+
+      const tile = chooseRoamingTile({
+        grid: gridRef.current,
+        blocked,
+        avoid: roamingTileRef.current,
+      });
+      if (!tile) return; // board is full right now; try again next tick
+
+      const kind = nextRoamingKind(roamingKindRef.current);
+      idCounter.current += 1;
+      const drop: PowerUpDrop = {
+        id: idCounter.current,
+        x: tile.x,
+        y: tile.y,
+        kind,
+        expiresAt: now + ROAMING_POWERUP_MS,
+      };
+
+      // the outgoing one disappears as this one appears -- a single swap, so
+      // the board is never briefly empty or briefly holding two
+      const next = swapRoamingDrop(powerUpDropsRef.current, roamingIdRef.current, drop);
+      roamingIdRef.current = drop.id;
+      roamingTileRef.current = tile;
+      roamingKindRef.current = kind;
+      powerUpDropsRef.current = next;
+      setPowerUpDrops(next);
+    }, ROAMING_POWERUP_MS);
+    return () => clearInterval(t);
+  }, [status, roundKey]);
 
   // --- power-up clock: counts the header down and retires anything expired ---
   const hasTimers = powerUpDrops.length > 0 || activePowerUps.length > 0;
@@ -832,6 +905,11 @@ export function useBombermanGame() {
     playerMovedAtRef.current = 0;
     playerDeathRef.current = null;
     statusRef.current = "playing";
+    // the roaming power-up starts over: no drop in play, and no memory of the
+    // last round's kind or tile to steer the first spawn away from
+    roamingIdRef.current = null;
+    roamingTileRef.current = null;
+    roamingKindRef.current = null;
 
     setGrid(newGrid);
     setPlayer(PLAYER_SPAWN);

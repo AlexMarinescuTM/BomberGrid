@@ -1,4 +1,5 @@
 import type { Enemy, Pos } from "./bomberman.types";
+import { pickRandom } from "./randomPick";
 
 export type Dir = { dx: number; dy: number };
 
@@ -121,7 +122,7 @@ export function chooseEnemyMove({
   const pool =
     sideTurns.length > 0 ? sideTurns : notBackwards.length > 0 ? notBackwards : options;
 
-  return pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))];
+  return pickRandom(pool, roll);
 }
 
 /**
