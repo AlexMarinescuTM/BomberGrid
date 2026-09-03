@@ -1,57 +1,111 @@
-import { CELL } from "./bomberman.types";
 import { GRID_SIZES } from "./gameSettings";
 import type { GridSizeId } from "./gameSettings";
 
 // ---------------------------------------------------------------------------
-// Frame sizing.
+// The screen.
 //
-// Every top-level screen -- menu, game, exit -- renders into a frame of
-// exactly the same size, so switching between them never resizes the window.
-// The size is driven by the board, since that is the one thing whose
-// dimensions are genuinely fixed by gameplay; everything else is chrome that
-// gets laid out around it.
+// The game renders at a fixed 800x600 -- a real resolution, not a size that
+// follows its content. Every top-level screen (menu, game, exit) is exactly
+// this, and the grid-size setting changes the *tiles inside* the board, never
+// the frame around it: pick LARGE and you get more, smaller tiles in the same
+// window rather than a bigger window.
+//
+// Nothing here is measured from rendered text or read off the viewport, so the
+// same arithmetic lands on the same pixels on every machine. GameShell then
+// scales this one fixed screen to fit whatever monitor it is being played on.
 // ---------------------------------------------------------------------------
 
-export const FRAME_PADDING = 24;
-export const FRAME_GAP = 16;
+export const SCREEN_WIDTH = 800;
+export const SCREEN_HEIGHT = 600;
 
-// Measured heights of the fixed chrome rows stacked above and below the board.
-// Each is content-height plus its own padding, at the current font sizes.
-const TITLE_H = 23; // 16px font at 1.4 line-height
-const HUD_H = 38; // 18px sprite + 10px padding top and bottom
-const FOOTER_H = 32; // 8px font at 2.0 line-height, two lines
+export const FRAME_PADDING = 14;
+/** Also clears the board's 8px outer bezel, which is drawn outside its box. */
+export const FRAME_GAP = 12;
 
+// Declared heights for the chrome stacked above and below the board -- each row
+// is given its height rather than growing to fit, so the space left over for
+// the board is exact arithmetic instead of a guess at font metrics that some
+// other platform might render a few pixels taller.
+export const TITLE_H = 22;
+export const HUD_H = 34;
 /**
  * The power-up strip's height is *always* reserved, even with nothing to show.
- * Otherwise collecting or losing a power-up would resize the frame and shunt
- * the board up and down mid-round.
+ * Otherwise collecting or losing a power-up would resize the row and shunt the
+ * board up and down mid-round.
  */
-export const POWERUP_STRIP_H = 32; // 14px icon + 3px chip padding + 6px strip padding
+export const POWERUP_STRIP_H = 26;
+/** Two 12px lines of 8px text. */
+export const FOOTER_H = 24;
 
 /**
- * A few pixels of slack so the board is never squeezed if a font renders a
- * hair taller than the measurements above. The board sits in a flex-grow
- * wrapper, so any surplus simply centres it rather than leaving a visible gap.
+ * A fixed line-height for the whole UI. Unitless, so each element gets a
+ * multiple of its own font-size, and explicit so no stylesheet outside the game
+ * -- or difference in how a platform reads the pixel font's metrics -- can
+ * change how tall a row of text is.
  */
-const SLACK = 4;
+export const UI_LINE_HEIGHT = 1.2;
 
-export type FrameSize = { width: number; height: number };
+/** What is left for the board once the chrome above and below has had its share. */
+export const BOARD_MAX_W = SCREEN_WIDTH - FRAME_PADDING * 2;
+export const BOARD_MAX_H =
+  SCREEN_HEIGHT -
+  FRAME_PADDING * 2 -
+  TITLE_H -
+  HUD_H -
+  POWERUP_STRIP_H -
+  FOOTER_H -
+  // title | hud | strip | board | footer -- four gaps between the five rows
+  FRAME_GAP * 4;
 
-export function frameSize(gridSize: GridSizeId): FrameSize {
+/** The sprite art is 16x16; drawn at a whole multiple of that, every pixel stays square. */
+const SPRITE_UNIT = 16;
+
+/**
+ * Tile size for a grid, chosen so the whole board fits the fixed board area.
+ * Height is what binds in practice -- the boards are all roughly square while
+ * the area left for them is wide -- so a bigger grid buys smaller tiles.
+ *
+ * Even, so that centring a sprite in a tile lands on a whole pixel.
+ */
+export function cellSizeFor(gridSize: GridSizeId): number {
   const { cols, rows } = GRID_SIZES[gridSize];
+  const fit = Math.min(BOARD_MAX_W / cols, BOARD_MAX_H / rows);
+  return Math.max(SPRITE_UNIT, Math.floor(fit / 2) * 2);
+}
+
+/**
+ * How large to draw a 16x16 sprite in a tile of `cell` pixels: the biggest
+ * whole multiple of the art's own 16px grid that still fits. Whole multiples
+ * only -- a sprite drawn at 1.4x would resample the pixel art into mush.
+ */
+export function spritePxFor(cell: number): number {
+  return Math.max(SPRITE_UNIT, Math.floor(cell / SPRITE_UNIT) * SPRITE_UNIT);
+}
+
+export type BoardSize = { cell: number; spritePx: number; width: number; height: number };
+
+export function boardSizeFor(gridSize: GridSizeId): BoardSize {
+  const { cols, rows } = GRID_SIZES[gridSize];
+  const cell = cellSizeFor(gridSize);
   return {
-    width: cols * CELL + FRAME_PADDING * 2,
-    height:
-      FRAME_PADDING * 2 +
-      TITLE_H +
-      FRAME_GAP +
-      HUD_H +
-      FRAME_GAP +
-      POWERUP_STRIP_H +
-      FRAME_GAP +
-      rows * CELL +
-      FRAME_GAP +
-      FOOTER_H +
-      SLACK,
+    cell,
+    spritePx: spritePxFor(cell),
+    width: cols * cell,
+    height: rows * cell,
   };
+}
+
+/**
+ * How far to scale the fixed 800x600 screen to suit the window it is being
+ * played in.
+ *
+ * Whole numbers when scaling up, so that upscaled pixel art stays exactly as
+ * crisp as it was drawn -- a 2.6x screen would smear every hand-placed pixel.
+ * Below 1x there is nothing to preserve and the alternative is a cropped
+ * screen, so a window too small to hold 800x600 gets a fractional shrink.
+ */
+export function displayScale(viewportWidth: number, viewportHeight: number): number {
+  const fit = Math.min(viewportWidth / SCREEN_WIDTH, viewportHeight / SCREEN_HEIGHT);
+  if (!Number.isFinite(fit) || fit <= 0) return 1; // 0x0 viewport: nothing to fit to yet
+  return fit >= 1 ? Math.floor(fit) : fit;
 }

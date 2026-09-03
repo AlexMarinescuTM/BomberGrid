@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BOMB_FUSE_MS,
-  CELL,
   DEATH_ANIM_MS,
   DIR_KEYS,
   EXPLOSION_MS,
@@ -51,6 +50,15 @@ import {
 } from "./roamingPowerUps";
 import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES } from "./gameSettings";
 import type { GameSettings } from "./gameSettings";
+import { cellSizeFor } from "./layout";
+import { useFrame, useFrameInterval } from "./frameLoop";
+
+/**
+ * How often the header's countdown is republished. It only ever shows whole
+ * seconds, so pushing a new `now` on every frame would re-render the board a
+ * hundred-odd times a second to draw the same digits.
+ */
+const CLOCK_PUBLISH_MS = 250;
 
 export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // Fixed for the hook's lifetime -- changing either means returning to the
@@ -58,6 +66,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // them once via a ref is enough; no need to react to `settings` changing.
   const gridConfig = GRID_SIZES[settings.gridSize];
   const difficulty = DIFFICULTIES[settings.difficulty];
+  // Particles are positioned in board pixels, so they need the same tile size
+  // the board is drawn at -- which depends on the grid, since the window it has
+  // to fit into does not change. See layout.ts.
+  const cell = cellSizeFor(settings.gridSize);
 
   const initialGridRef = useRef<CellType[][] | null>(null);
   if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows);
@@ -132,8 +144,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // enemies, but the first step of a press fires immediately (no tick to wait out) so
   // taps feel instant; holding the key then keeps stepping every PLAYER_MOVE_MS. ---
   const pressedKeysRef = useRef<string[]>([]);
-  const repeatTimeoutRef = useRef<number | null>(null);
-  const repeatIntervalRef = useRef<number | null>(null);
+  // The held-key walk is a deadline the frame loop watches rather than a timer
+  // of its own, so a step lands on the first frame it is due on -- at 144Hz
+  // that is within 7ms of the cadence instead of whenever a stray timer fires.
+  const repeatDirRef = useRef<{ dx: number; dy: number } | null>(null);
+  const repeatDueRef = useRef(0);
 
   const stepPlayer = useCallback((dir: { dx: number; dy: number }) => {
     if (statusRef.current !== "playing") return;
@@ -165,30 +180,29 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   }, []);
 
   const stopRepeat = useCallback(() => {
-    if (repeatTimeoutRef.current !== null) {
-      clearTimeout(repeatTimeoutRef.current);
-      repeatTimeoutRef.current = null;
-    }
-    if (repeatIntervalRef.current !== null) {
-      clearInterval(repeatIntervalRef.current);
-      repeatIntervalRef.current = null;
-    }
+    repeatDirRef.current = null;
   }, []);
 
   const startRepeat = useCallback(
     (key: string) => {
-      stopRepeat();
       const dir = DIR_KEYS[key];
-      if (!dir) return;
+      if (!dir) {
+        stopRepeat();
+        return;
+      }
       stepPlayer(dir); // instant response to the keypress itself
-      repeatTimeoutRef.current = window.setTimeout(() => {
-        repeatIntervalRef.current = window.setInterval(() => {
-          stepPlayer(dir);
-        }, PLAYER_MOVE_MS);
-      }, PLAYER_MOVE_MS);
+      repeatDirRef.current = dir;
+      repeatDueRef.current = Date.now() + PLAYER_MOVE_MS;
     },
     [stepPlayer, stopRepeat]
   );
+
+  useFrame((now) => {
+    const dir = repeatDirRef.current;
+    if (!dir || now < repeatDueRef.current) return;
+    repeatDueRef.current = now + PLAYER_MOVE_MS;
+    stepPlayer(dir);
+  }, status === "playing");
 
   const placeBomb = useCallback(() => {
     if (statusRef.current !== "playing") return;
@@ -328,8 +342,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const brickColors = ["#8a5a3b", "#6b4128", "#a3703f", "#b77a47"];
     const newParticles: Particle[] = [];
     cells.forEach((c) => {
-      const cx = c.x * CELL + CELL / 2;
-      const cy = c.y * CELL + CELL / 2;
+      const cx = c.x * cell + cell / 2;
+      const cy = c.y * cell + cell / 2;
 
       // Dense hot core.
       const fireCount = 8 + Math.floor(Math.random() * 5);
@@ -549,35 +563,33 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const nextPickups = [...survivingPickups, ...newPickups];
     pickupsRef.current = nextPickups;
     setPickups(nextPickups);
-  }, []);
+  }, [cell]);
 
   // --- bomb fuse -> explosion ---
   // detonate() is deliberately called outside any state updater: updaters must be
   // pure, and StrictMode double-invokes them, which previously fired every blast
   // twice. Ready bombs are pulled from the ref and cleared synchronously so the
-  // next 100ms tick can't detonate the same bomb again.
-  useEffect(() => {
-    if (bombs.length === 0) return;
-    const t = setInterval(() => {
-      if (statusRef.current !== "playing") return; // round's over; leave them be
-      const now = Date.now();
-      const ready = bombsRef.current.filter((b) => now - b.placedAt >= BOMB_FUSE_MS);
-      if (ready.length === 0) return;
-      const readyIds = new Set(ready.map((b) => b.id));
-      bombsRef.current = bombsRef.current.filter((b) => !readyIds.has(b.id));
-      setBombs((bs) => bs.filter((b) => !readyIds.has(b.id)));
-      ready.forEach((b) => detonate(b.x, b.y));
-    }, 100);
-    return () => clearInterval(t);
-  }, [bombs.length, detonate]);
+  // next frame can't detonate the same bomb again.
+  //
+  // Checked every frame rather than on a 100ms poll of its own, so a bomb goes
+  // off on the first frame its fuse is actually up instead of up to a tenth of
+  // a second late -- which is the difference between escaping a blast and not.
+  useFrame((now) => {
+    if (statusRef.current !== "playing") return; // round's over; leave them be
+    const ready = bombsRef.current.filter((b) => now - b.placedAt >= BOMB_FUSE_MS);
+    if (ready.length === 0) return;
+    const readyIds = new Set(ready.map((b) => b.id));
+    bombsRef.current = bombsRef.current.filter((b) => !readyIds.has(b.id));
+    setBombs((bs) => bs.filter((b) => !readyIds.has(b.id)));
+    ready.forEach((b) => detonate(b.x, b.y));
+  }, bombs.length > 0);
 
   // --- kicked bombs: slide a tile at a time until something stops them ---
   // Runs off bombsRef rather than state so a kick landing between renders is
   // picked up on the very next tick. Nothing here touches placedAt, so a bomb
   // being kicked around still goes off exactly BOMB_FUSE_MS after it was laid.
-  useEffect(() => {
-    if (bombs.length === 0) return;
-    const t = setInterval(() => {
+  useFrameInterval(
+    () => {
       if (statusRef.current !== "playing") return;
       const grid = gridRef.current;
       const p = playerRef.current;
@@ -598,16 +610,18 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
       bombsRef.current = next; // synchronous: the enemy AI reads this same tick
       setBombs(next);
-    }, BOMB_KICK_MS);
-    return () => clearInterval(t);
-  }, [bombs.length]);
+    },
+    BOMB_KICK_MS,
+    bombs.length > 0
+  );
 
   // --- enemy AI: momentum patrol that hunts a quarter of the time ---
-  useEffect(() => {
-    if (status !== "playing") return;
-    const t = setInterval(() => {
+  // The cadence is still difficulty.enemyMoveMs of wall clock -- the frame loop
+  // only decides how precisely that deadline is spotted, never how fast enemies
+  // walk, so the game plays identically on a 60Hz and a 144Hz panel.
+  useFrameInterval(
+    (steppedAt) => {
       // snapshot the world once per tick; the moves themselves are pure
-      const steppedAt = Date.now();
       const grid = gridRef.current;
       const liveBombs = bombsRef.current;
       const target = playerRef.current;
@@ -650,43 +664,44 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       });
       enemiesRef.current = nextEnemies;
       setEnemies(nextEnemies);
-    }, difficulty.enemyMoveMs);
-    return () => clearInterval(t);
-  }, [status, difficulty.enemyMoveMs, difficulty.chaseChance]);
+    },
+    difficulty.enemyMoveMs,
+    status === "playing"
+  );
 
   // --- contact check: enemy catches player ---
-  // Polled rather than run off state changes, because both parties glide between
-  // tiles: contact happens partway through a slide, not at the instant the
-  // logical tile changes. See collision.ts.
-  useEffect(() => {
-    if (status !== "playing") return;
-    const t = setInterval(() => {
-      if (playerDeathRef.current) return;
-      const stamp = Date.now();
-      const here = tweenPos(
-        playerFromRef.current,
-        playerRef.current,
-        playerMovedAtRef.current,
-        PLAYER_MOVE_MS,
+  // Sampled rather than run off state changes, because both parties glide
+  // between tiles: contact happens partway through a slide, not at the instant
+  // the logical tile changes. See collision.ts.
+  //
+  // This is the loop that gains most from running on frames. It used to sample
+  // the tween every 40ms, which on a 144Hz panel meant the drawn sprites could
+  // overlap for two or three painted frames before the game noticed. Now it is
+  // checked against exactly the positions each frame is about to show.
+  useFrame((stamp) => {
+    if (playerDeathRef.current) return;
+    const here = tweenPos(
+      playerFromRef.current,
+      playerRef.current,
+      playerMovedAtRef.current,
+      PLAYER_MOVE_MS,
+      stamp
+    );
+    for (const en of enemiesRef.current) {
+      if (en.state !== "alive") continue;
+      const there = tweenPos(
+        { x: en.fromX, y: en.fromY },
+        { x: en.x, y: en.y },
+        en.movedAt,
+        difficulty.enemyMoveMs,
         stamp
       );
-      for (const en of enemiesRef.current) {
-        if (en.state !== "alive") continue;
-        const there = tweenPos(
-          { x: en.fromX, y: en.fromY },
-          { x: en.x, y: en.y },
-          en.movedAt,
-          difficulty.enemyMoveMs,
-          stamp
-        );
-        if (isCaught(here, there)) {
-          hitPlayer("hit");
-          break;
-        }
+      if (isCaught(here, there)) {
+        hitPlayer("hit");
+        break;
       }
-    }, 40);
-    return () => clearInterval(t);
-  }, [status, hitPlayer, difficulty.enemyMoveMs]);
+    }
+  }, status === "playing");
 
   // --- collision check: player picks up a bomb pickup ---
   useEffect(() => {
@@ -718,11 +733,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // and each subsequent one replaces it -- a different kind, somewhere else --
   // so exactly one is ever in play. Keyed on roundKey as well as status, so a
   // restart begins the cadence again from zero.
-  useEffect(() => {
-    if (status !== "playing") return;
-    const t = setInterval(() => {
+  useFrameInterval(
+    (now) => {
       if (statusRef.current !== "playing") return;
-      const now = Date.now();
 
       // A tile holds one thing, so everything already standing on the board is
       // off-limits -- including the player, who would otherwise collect a drop
@@ -764,28 +777,36 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       roamingKindRef.current = kind;
       powerUpDropsRef.current = next;
       setPowerUpDrops(next);
-    }, ROAMING_POWERUP_MS);
-    return () => clearInterval(t);
-  }, [status, roundKey]);
+    },
+    ROAMING_POWERUP_MS,
+    status === "playing",
+    // a restart begins the cadence again from zero rather than inheriting
+    // however far through the previous round's cycle we happened to be
+    roundKey
+  );
 
   // --- power-up clock: counts the header down and retires anything expired ---
   const hasTimers = powerUpDrops.length > 0 || activePowerUps.length > 0;
-  useEffect(() => {
-    if (!hasTimers) return;
-    const t = setInterval(() => {
-      const stamp = Date.now();
+  const clockPublishedRef = useRef(0);
+  useFrame((stamp) => {
+    // Expiry is judged every frame -- a power-up lapsing is a gameplay event,
+    // so it should happen on the frame it is due, not up to a quarter-second
+    // afterwards. Both lists are read from refs and only written when something
+    // has actually expired, so a quiet frame costs one comparison and no render.
+    if (powerUpDropsRef.current.some((d) => d.expiresAt <= stamp)) {
+      setPowerUpDrops((ds) => ds.filter((d) => d.expiresAt > stamp));
+    }
+    if (activePowerUpsRef.current.some((a) => a.expiresAt <= stamp)) {
+      setActivePowerUps((as) => as.filter((a) => a.expiresAt > stamp));
+    }
+    // The countdown itself is only redrawn a few times a second: it shows whole
+    // seconds, and republishing `now` every frame would re-render the whole
+    // board 144 times a second to paint the same digits.
+    if (stamp - clockPublishedRef.current >= CLOCK_PUBLISH_MS) {
+      clockPublishedRef.current = stamp;
       setNow(stamp);
-      setPowerUpDrops((ds) => {
-        const next = ds.filter((d) => d.expiresAt > stamp);
-        return next.length === ds.length ? ds : next;
-      });
-      setActivePowerUps((as) => {
-        const next = as.filter((a) => a.expiresAt > stamp);
-        return next.length === as.length ? as : next;
-      });
-    }, 250);
-    return () => clearInterval(t);
-  }, [hasTimers]);
+    }
+  }, hasTimers);
 
   // --- soft-lock rescue ---
   // A blast that breaks no crate yields no pickup, so it is possible to spend
@@ -829,11 +850,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // Only runs while something is actually dying. Driven off timestamps rather
   // than per-death setTimeouts so a restart can't leave stale timers pending.
   const hasDyingEnemy = enemies.some((e) => e.state === "dying");
-  useEffect(() => {
-    if (!playerDeath && !hasDyingEnemy) return;
-    const t = setInterval(() => {
-      const now = Date.now();
-
+  useFrame(
+    (now) => {
       // Work out who has finished burning up front, so the drop roll happens
       // out here rather than inside the updater (updaters must stay pure, and
       // StrictMode double-invokes them -- which would double the drops).
@@ -889,9 +907,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
           setRespawnKey((k) => k + 1);
         }
       }
-    }, 80);
-    return () => clearInterval(t);
-  }, [playerDeath, hasDyingEnemy]);
+    },
+    playerDeath !== null || hasDyingEnemy
+  );
 
   const restart = useCallback(() => {
     const newGrid = makeGrid(gridConfig.cols, gridConfig.rows); // fresh procedural board every round

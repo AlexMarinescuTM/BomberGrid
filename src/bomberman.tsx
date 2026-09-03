@@ -2,7 +2,6 @@ import React from "react";
 import "@fontsource/press-start-2p";
 import {
   BOMB_FUSE_MS,
-  CELL,
   COLS,
   DEATH_ANIM_MS,
   MAX_BOMBS,
@@ -12,7 +11,18 @@ import {
 import type { ExplosionCell } from "./bomberman.types";
 import { useBombermanGame } from "./useBombermanGame";
 import type { GameSettings } from "./gameSettings";
-import { FRAME_GAP, FRAME_PADDING, POWERUP_STRIP_H, frameSize } from "./layout";
+import {
+  FOOTER_H,
+  FRAME_GAP,
+  FRAME_PADDING,
+  HUD_H,
+  POWERUP_STRIP_H,
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  TITLE_H,
+  UI_LINE_HEIGHT,
+  boardSizeFor,
+} from "./layout";
 import { BOMB_KICK_MS } from "./bombKick";
 import { CRATE_BREAK_MS, crateShards } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
@@ -49,12 +59,10 @@ import {
 } from "./pixelArt";
 import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
 
-// Entities are drawn at 3x the 16px sprite grid so every pixel lands on a whole
-// screen pixel; the 6px margin centres that 48px sprite inside a 60px tile.
-// Keep this an integer multiple of 16 (and CELL's scale) if either ever changes,
-// or the pixel art stops landing on whole screen pixels and starts blurring.
-const SPRITE_PX = 48;
-const SPRITE_INSET = (CELL - SPRITE_PX) / 2;
+// Entity sprites are drawn at a whole multiple of their 16px art grid so every
+// pixel lands on a whole screen pixel, and centred in the tile by an inset that
+// is itself a whole number -- see spritePxFor and cellSizeFor in layout.ts,
+// which is where the tile size for each grid comes from.
 
 // Hard-banded fireball -- concentric rings with no soft falloff anywhere.
 const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
@@ -118,16 +126,16 @@ const EMBERS = [
 // A crate coming apart: four quadrant shards, each flying off along the path
 // its variant dictates. Same bevelled brick colours as the intact tile so the
 // pieces read as bits of the crate rather than generic debris.
-function CrateShards({ cb }: { cb: CrateBreak }) {
-  const half = CELL / 2;
+function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
+  const half = cell / 2;
   return (
     <div
       style={{
         position: "absolute",
-        left: cb.x * CELL,
-        top: cb.y * CELL,
-        width: CELL,
-        height: CELL,
+        left: cb.x * cell,
+        top: cb.y * cell,
+        width: cell,
+        height: cell,
         pointerEvents: "none",
         zIndex: 3,
       }}
@@ -160,15 +168,15 @@ function CrateShards({ cb }: { cb: CrateBreak }) {
   );
 }
 
-function EmberPlume({ left, top }: { left: number; top: number }) {
+function EmberPlume({ left, top, cell }: { left: number; top: number; cell: number }) {
   return (
     <div
       style={{
         position: "absolute",
         left,
         top,
-        width: CELL,
-        height: CELL,
+        width: cell,
+        height: cell,
         pointerEvents: "none",
         zIndex: 7,
       }}
@@ -226,7 +234,10 @@ export default function Bomberman({
   // constants, since the menu's grid-size choice can make it any size.
   const cols = grid[0]?.length ?? COLS;
   const rows = grid.length || ROWS;
-  const frame = frameSize(settings.gridSize);
+  // The screen is a fixed 800x600 whatever the grid; it is the tiles that get
+  // smaller as the board gets bigger, not the window. See layout.ts.
+  const { cell, spritePx } = boardSizeFor(settings.gridSize);
+  const spriteInset = (cell - spritePx) / 2;
 
   const isInvincible = activePowerUps.some((a) => a.kind === "invincible");
 
@@ -245,26 +256,29 @@ export default function Bomberman({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
-        // index.css sets a 145% line-height on :root for the marketing page;
-        // inherited as-is it becomes a fixed ~23px regardless of this UI's much
-        // smaller font sizes, which blew the power-up strip out of its fixed
-        // height. Reset it so every descendant's line-height scales with its
-        // own font-size instead.
-        lineHeight: "normal",
+        // Pinned, not inherited: every row's height is budgeted in layout.ts
+        // against a known line-height, so nothing outside the game -- a page
+        // stylesheet, a platform reading the pixel font's metrics differently
+        // -- can push a row a few pixels taller and shunt the board around.
+        lineHeight: UI_LINE_HEIGHT,
         color: PAL.ui,
-        // fixed, and identical to every other screen -- see layout.ts
-        width: frame.width,
-        height: frame.height,
+        // the fixed screen: the same on every monitor and for every grid size
+        width: SCREEN_WIDTH,
+        height: SCREEN_HEIGHT,
         boxSizing: "border-box",
         imageRendering: "pixelated",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
       }}
     >
       {/* ---- title ---- */}
+      {/* Every chrome row states its own height rather than growing to fit its
+          contents, so the space left for the board is the exact figure
+          layout.ts budgeted for it. */}
       <h1
         style={{
           fontSize: 16,
-          lineHeight: 1.4,
+          height: TITLE_H,
+          lineHeight: `${TITLE_H}px`,
           letterSpacing: 2,
           margin: 0,
           color: PAL.gold,
@@ -281,8 +295,9 @@ export default function Bomberman({
           display: "flex",
           alignItems: "center",
           gap: 18,
-          padding: "10px 14px",
-          width: cols * CELL - 8,
+          padding: "0 14px",
+          height: HUD_H,
+          width: cols * cell - 8,
           boxSizing: "border-box",
         }}
       >
@@ -323,11 +338,10 @@ export default function Bomberman({
             display: "flex",
             alignItems: "center",
             gap: 8,
-            padding: "6px 10px",
-            width: cols * CELL - 8,
+            padding: "0 10px",
+            width: cols * cell - 8,
             height: POWERUP_STRIP_H,
             boxSizing: "border-box",
-            flexWrap: "wrap",
           }}
         >
           {activePowerUps.map((a) => (
@@ -366,8 +380,8 @@ export default function Bomberman({
       <div
         style={{
           position: "relative",
-          width: cols * CELL,
-          height: rows * CELL,
+          width: cols * cell,
+          height: rows * cell,
           background: PAL.floorB,
           overflow: "hidden",
           boxShadow: flash
@@ -377,13 +391,13 @@ export default function Bomberman({
       >
         {/* tiles */}
         {grid.map((row, y) =>
-          row.map((cell, x) => {
+          row.map((type, x) => {
             const key = `${x},${y}`;
             const blast = explodedMap.get(key);
             const tile =
-              cell === "wall"
+              type === "wall"
                 ? wallTileStyle()
-                : cell === "brick"
+                : type === "brick"
                   ? brickTileStyle()
                   : floorTileStyle(x, y);
             return (
@@ -391,10 +405,10 @@ export default function Bomberman({
                 <div
                   style={{
                     position: "absolute",
-                    left: x * CELL,
-                    top: y * CELL,
-                    width: CELL,
-                    height: CELL,
+                    left: x * cell,
+                    top: y * cell,
+                    width: cell,
+                    height: cell,
                     boxSizing: "border-box",
                     ...tile,
                   }}
@@ -405,10 +419,10 @@ export default function Bomberman({
                     style={
                       {
                         position: "absolute",
-                        left: x * CELL,
-                        top: y * CELL,
-                        width: CELL,
-                        height: CELL,
+                        left: x * cell,
+                        top: y * cell,
+                        width: cell,
+                        height: cell,
                         pointerEvents: "none",
                         zIndex: 4,
                         opacity: 0,
@@ -425,7 +439,7 @@ export default function Bomberman({
 
         {/* crates coming apart */}
         {crateBreaks.map((cb) => (
-          <CrateShards key={cb.id} cb={cb} />
+          <CrateShards key={cb.id} cb={cb} cell={cell} />
         ))}
 
         {/* bombs */}
@@ -434,8 +448,8 @@ export default function Bomberman({
             key={b.id}
             style={{
               position: "absolute",
-              left: b.x * CELL + SPRITE_INSET,
-              top: b.y * CELL + SPRITE_INSET,
+              left: b.x * cell + spriteInset,
+              top: b.y * cell + spriteInset,
               zIndex: 2,
               // a kicked bomb glides between tiles on exactly the tick length
               // the kick loop advances it by, so the slide reads as continuous
@@ -448,7 +462,7 @@ export default function Bomberman({
             <AnimatedPixelSprite
               frames={BOMB_FUSE_FRAMES}
               palette={BOMB_COLORS}
-              size={SPRITE_PX}
+              size={spritePx}
               durationMs={BOMB_FUSE_MS}
               loop={false}
             />
@@ -464,8 +478,8 @@ export default function Bomberman({
               key={d.id}
               style={{
                 position: "absolute",
-                left: d.x * CELL + SPRITE_INSET,
-                top: d.y * CELL + SPRITE_INSET,
+                left: d.x * cell + spriteInset,
+                top: d.y * cell + spriteInset,
                 zIndex: 1,
                 filter: `drop-shadow(0 0 5px ${art.glow})`,
                 // blinks out as its 30s runs down, so you know to hurry
@@ -474,7 +488,7 @@ export default function Bomberman({
                   : "px-bob 640ms steps(2) infinite alternate",
               }}
             >
-              <PixelSprite rows={art.rows} palette={art.palette} size={SPRITE_PX} />
+              <PixelSprite rows={art.rows} palette={art.palette} size={spritePx} />
             </div>
           );
         })}
@@ -485,13 +499,13 @@ export default function Bomberman({
             key={pk.id}
             style={{
               position: "absolute",
-              left: pk.x * CELL + SPRITE_INSET,
-              top: pk.y * CELL + SPRITE_INSET,
+              left: pk.x * cell + spriteInset,
+              top: pk.y * cell + spriteInset,
               zIndex: 1,
               animation: "px-bob 640ms steps(2) infinite alternate",
             }}
           >
-            <PixelSprite rows={PICKUP_SPRITE} palette={PICKUP_COLORS} size={SPRITE_PX} />
+            <PixelSprite rows={PICKUP_SPRITE} palette={PICKUP_COLORS} size={spritePx} />
           </div>
         ))}
 
@@ -508,8 +522,8 @@ export default function Bomberman({
                 <div
                   style={{
                     position: "absolute",
-                    left: e.x * CELL + SPRITE_INSET,
-                    top: e.y * CELL + SPRITE_INSET,
+                    left: e.x * cell + spriteInset,
+                    top: e.y * cell + spriteInset,
                     zIndex: 3,
                     transformOrigin: "50% 100%",
                     transition: burning
@@ -523,12 +537,12 @@ export default function Bomberman({
                   <AnimatedPixelSprite
                     frames={ENEMY_IDLE_FRAMES}
                     palette={ENEMY_COLORS}
-                    size={SPRITE_PX}
+                    size={spritePx}
                     durationMs={ENEMY_IDLE_MS}
                     paused={burning}
                   />
                 </div>
-                {burning && <EmberPlume left={e.x * CELL} top={e.y * CELL} />}
+                {burning && <EmberPlume left={e.x * cell} top={e.y * cell} cell={cell} />}
               </React.Fragment>
             );
           })}
@@ -539,8 +553,8 @@ export default function Bomberman({
           key={respawnKey}
           style={{
             position: "absolute",
-            left: player.x * CELL + SPRITE_INSET,
-            top: player.y * CELL + SPRITE_INSET,
+            left: player.x * cell + spriteInset,
+            top: player.y * cell + spriteInset,
             zIndex: 5,
             transformOrigin: "50% 100%",
             transition: playerDeath
@@ -556,13 +570,13 @@ export default function Bomberman({
           <AnimatedPixelSprite
             frames={PLAYER_IDLE_FRAMES}
             palette={PLAYER_COLORS}
-            size={SPRITE_PX}
+            size={spritePx}
             durationMs={PLAYER_IDLE_MS}
             paused={playerDeath !== null}
           />
         </div>
         {playerDeath?.cause === "burn" && (
-          <EmberPlume left={player.x * CELL} top={player.y * CELL} />
+          <EmberPlume left={player.x * cell} top={player.y * cell} cell={cell} />
         )}
 
         {/* explosion debris -- square, unblurred, stepped */}
@@ -642,7 +656,8 @@ export default function Bomberman({
       <div
         style={{
           fontSize: 8,
-          lineHeight: 2,
+          height: FOOTER_H,
+          lineHeight: `${FOOTER_H / 2}px`, // two lines, exactly filling the row
           color: PAL.uiDim,
           textAlign: "center",
         }}
@@ -653,6 +668,10 @@ export default function Bomberman({
       </div>
 
       {status !== "playing" && (
+        // Covers the game screen rather than the browser window: GameShell
+        // scales the screen with a transform, and a transformed ancestor is
+        // what `fixed` resolves against -- so this dims exactly the 800x600
+        // the game occupies, and scales with it.
         <div
           style={{
             position: "fixed",
@@ -665,7 +684,7 @@ export default function Bomberman({
             gap: 22,
             zIndex: 10,
             fontFamily: PIXEL_FONT,
-            lineHeight: "normal",
+            lineHeight: UI_LINE_HEIGHT,
           }}
         >
           <div

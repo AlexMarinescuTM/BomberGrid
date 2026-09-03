@@ -69,6 +69,26 @@ function testEnemies(overrides: Partial<Enemy>[] = []): Enemy[] {
   return enemies;
 }
 
+/**
+ * Roughly one 60Hz frame, which is the cadence Vitest's fake timers run
+ * requestAnimationFrame at.
+ */
+const FRAME_MS = 16;
+
+/**
+ * Runs the game forward by `ms`, then lets one more frame land.
+ *
+ * The game samples its deadlines on animation frames rather than on timers of
+ * its own (see frameLoop.ts), so anything due at `ms` is acted on by the first
+ * frame at or after it -- which, unless the period happens to be a whole number
+ * of frames, is a few milliseconds past it. Advancing by exactly one period can
+ * therefore stop just short of the frame that does the work, so the extra frame
+ * here is what makes "one period has passed" mean "the game has noticed".
+ */
+function advanceGame(ms: number) {
+  act(() => vi.advanceTimersByTime(ms + FRAME_MS));
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(0);
@@ -161,7 +181,7 @@ describe("menu-selected settings", () => {
       useBombermanGame({ gridSize: "medium", difficulty: "hard" })
     );
     const start = { x: result.current.enemies[0].x, y: result.current.enemies[0].y };
-    act(() => vi.advanceTimersByTime(DIFFICULTIES.hard.enemyMoveMs));
+    advanceGame(DIFFICULTIES.hard.enemyMoveMs);
     const moved = result.current.enemies[0];
     expect(moved.x === start.x && moved.y === start.y).toBe(false);
   });
@@ -202,7 +222,7 @@ describe("bomb -> fuse -> detonation", () => {
 
     const { result } = renderHook(() => useBombermanGame());
     pressSpace();
-    act(() => vi.advanceTimersByTime(BOMB_FUSE_MS + 100));
+    advanceGame(BOMB_FUSE_MS + 100);
 
     expect(result.current.explosions).toHaveLength(1);
     expect(result.current.explosions[0].cells.some((c) => c.x === 1 && c.y === 1)).toBe(true);
@@ -220,7 +240,7 @@ describe("bomb -> fuse -> detonation", () => {
     });
 
     pressSpace();
-    act(() => vi.advanceTimersByTime(BOMB_FUSE_MS + 200));
+    advanceGame(BOMB_FUSE_MS + 200);
 
     // StrictMode double-invokes updater functions to surface impurity; if
     // detonate() were ever called from inside one (the historical bug), this
@@ -342,7 +362,7 @@ describe("kicked bombs and enemies", () => {
     pressKeyTap("ArrowDown"); // (1,2) -> (1,3), clear of the blast radius
     expect(result.current.player).toEqual({ x: 1, y: 3 });
 
-    act(() => vi.advanceTimersByTime(BOMB_FUSE_MS + 200));
+    advanceGame(BOMB_FUSE_MS + 200);
     expect(result.current.status).toBe("playing"); // survived their own bomb
     expect(result.current.powerUpDrops).toHaveLength(1);
     expect(result.current.powerUpDrops[0]).toMatchObject({ x: 2, y: 1, kind: "kick" });
@@ -369,7 +389,7 @@ describe("kicked bombs and enemies", () => {
     // every step, so the sliding bomb can never land on one.
     let moved = false;
     for (let i = 0; i < 12; i++) {
-      act(() => vi.advanceTimersByTime(BOMB_KICK_MS));
+      advanceGame(BOMB_KICK_MS);
       const bomb = result.current.bombs[0];
       expect(bomb).toBeDefined(); // fuse has plenty of time left; it can't have gone off
       if (bomb.x !== 2 || bomb.y !== 1) moved = true;
@@ -394,10 +414,10 @@ describe("roaming power-ups", () => {
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
     const { result } = renderHook(() => useBombermanGame());
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS - 100));
+    advanceGame(ROAMING_POWERUP_MS - 100);
     expect(result.current.powerUpDrops).toHaveLength(0); // board stays clean
 
-    act(() => vi.advanceTimersByTime(200));
+    advanceGame(200);
     expect(result.current.powerUpDrops).toHaveLength(1);
   });
 
@@ -407,7 +427,7 @@ describe("roaming power-ups", () => {
     const { result } = renderHook(() => useBombermanGame());
 
     for (let i = 0; i < 6; i++) {
-      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      advanceGame(ROAMING_POWERUP_MS);
       expect(result.current.powerUpDrops).toHaveLength(1);
     }
   });
@@ -419,7 +439,7 @@ describe("roaming power-ups", () => {
 
     let previous: { x: number; y: number; kind: string } | null = null;
     for (let i = 0; i < 8; i++) {
-      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      advanceGame(ROAMING_POWERUP_MS);
       const drop = result.current.powerUpDrops[0];
       expect(drop).toBeDefined();
       if (previous) {
@@ -436,7 +456,7 @@ describe("roaming power-ups", () => {
     const { result } = renderHook(() => useBombermanGame());
 
     for (let i = 0; i < 15; i++) {
-      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      advanceGame(ROAMING_POWERUP_MS);
       const drop = result.current.powerUpDrops[0];
       // rule (a): open floor only, neither destructible nor indestructible box
       expect(result.current.grid[drop.y][drop.x]).toBe("empty");
@@ -451,7 +471,7 @@ describe("roaming power-ups", () => {
     // keep a bomb on the board across a spawn by re-laying one as they detonate
     for (let i = 0; i < 12; i++) {
       if (result.current.bombs.length === 0 && result.current.bombsAvailable > 0) pressSpace();
-      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      advanceGame(ROAMING_POWERUP_MS);
       const drop = result.current.powerUpDrops.at(-1);
       if (!drop) continue;
       for (const b of result.current.bombs) {
@@ -481,7 +501,7 @@ describe("roaming power-ups", () => {
 
     let checked = 0;
     for (let i = 0; i < 30; i++) {
-      act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+      advanceGame(ROAMING_POWERUP_MS);
       const drop = result.current.powerUpDrops[0];
       // legal tiles are scarce on this tiny board, so a spawn can genuinely be
       // skipped some ticks (chooseRoamingTile returning null) -- that's fine,
@@ -499,7 +519,7 @@ describe("roaming power-ups", () => {
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
     const { result } = renderHook(() => useBombermanGame());
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    advanceGame(ROAMING_POWERUP_MS);
     const drop = result.current.powerUpDrops[0];
     expect(result.current.player).toEqual({ x: 1, y: 1 }); // never spawns underfoot
 
@@ -510,7 +530,7 @@ describe("roaming power-ups", () => {
     expect(result.current.powerUpDrops).toHaveLength(0); // consumed
 
     // the cadence is unaffected by collection -- the next one still turns up
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    advanceGame(ROAMING_POWERUP_MS);
     expect(result.current.powerUpDrops).toHaveLength(1);
   });
 
@@ -519,12 +539,12 @@ describe("roaming power-ups", () => {
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
     const { result } = renderHook(() => useBombermanGame());
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    advanceGame(ROAMING_POWERUP_MS);
     const collected = result.current.powerUpDrops[0];
     for (let i = 0; i < collected.x - 1; i++) pressKeyTap("ArrowRight");
     expect(result.current.powerUpDrops).toHaveLength(0);
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS));
+    advanceGame(ROAMING_POWERUP_MS);
     expect(result.current.powerUpDrops.some((d) => d.id === collected.id)).toBe(false);
     expect(result.current.powerUpDrops).toHaveLength(1);
   });
@@ -534,22 +554,22 @@ describe("roaming power-ups", () => {
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
     const { result } = renderHook(() => useBombermanGame());
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS)); // first spawn
+    advanceGame(ROAMING_POWERUP_MS); // first spawn
     expect(result.current.powerUpDrops).toHaveLength(1);
 
     // restart deliberately lands MID-cycle, not on a spawn boundary: that is
     // what makes the next assertion able to tell a restarted clock from one
     // that simply carried on running to its original schedule.
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS / 2));
+    advanceGame(ROAMING_POWERUP_MS / 2);
     act(() => result.current.restart());
     expect(result.current.powerUpDrops).toHaveLength(0);
 
     // the old schedule would have fired half a cycle ago; a properly restarted
     // one has not come round yet
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS - 100));
+    advanceGame(ROAMING_POWERUP_MS - 100);
     expect(result.current.powerUpDrops).toHaveLength(0);
 
-    act(() => vi.advanceTimersByTime(200));
+    advanceGame(200);
     expect(result.current.powerUpDrops).toHaveLength(1);
   });
 
@@ -562,7 +582,7 @@ describe("roaming power-ups", () => {
     const { result } = renderHook(() => useBombermanGame());
     expect(result.current.status).toBe("won");
 
-    act(() => vi.advanceTimersByTime(ROAMING_POWERUP_MS * 3));
+    advanceGame(ROAMING_POWERUP_MS * 3);
     expect(result.current.powerUpDrops).toHaveLength(0);
   });
 });

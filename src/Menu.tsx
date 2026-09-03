@@ -7,7 +7,15 @@ import {
   GRID_SIZE_IDS,
 } from "./gameSettings";
 import type { DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
-import { FRAME_GAP, FRAME_PADDING, frameSize } from "./layout";
+import {
+  FOOTER_H,
+  FRAME_GAP,
+  FRAME_PADDING,
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  TITLE_H,
+  UI_LINE_HEIGHT,
+} from "./layout";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
 
 function primaryButtonStyle(): CSSProperties {
@@ -122,9 +130,6 @@ export default function Menu({
 }) {
   const gridConfig = GRID_SIZES[settings.gridSize];
   const difficulty = DIFFICULTIES[settings.difficulty];
-  // Identical to the game screen this leads into, and re-sized live as the
-  // grid-size picker is cycled -- so the menu previews the window you get.
-  const frame = frameSize(settings.gridSize);
 
   return (
     <div
@@ -136,13 +141,13 @@ export default function Menu({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
-        // index.css's :root sets a 145% line-height for the marketing page;
-        // inherited as-is it's a fixed ~23px regardless of this UI's smaller
-        // font sizes. Reset it so line-height scales with each element's own.
-        lineHeight: "normal",
+        // pinned rather than inherited, for the reasons in layout.ts
+        lineHeight: UI_LINE_HEIGHT,
         color: PAL.ui,
-        width: frame.width,
-        height: frame.height,
+        // the same fixed screen the game itself runs in -- picking a bigger
+        // grid changes the tiles inside the board, never this
+        width: SCREEN_WIDTH,
+        height: SCREEN_HEIGHT,
         boxSizing: "border-box",
         imageRendering: "pixelated",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
@@ -151,7 +156,8 @@ export default function Menu({
       <h1
         style={{
           fontSize: 16,
-          lineHeight: 1.4,
+          height: TITLE_H,
+          lineHeight: `${TITLE_H}px`,
           letterSpacing: 2,
           margin: 0,
           color: PAL.gold,
@@ -210,7 +216,8 @@ export default function Menu({
       <div
         style={{
           fontSize: 8,
-          lineHeight: 2,
+          height: FOOTER_H,
+          lineHeight: `${FOOTER_H}px`,
           color: PAL.uiDim,
           textAlign: "center",
         }}

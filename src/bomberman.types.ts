@@ -1,10 +1,9 @@
 // ---- Config ----
 export const COLS = 13;
 export const ROWS = 11;
-// 60px tiles at 13x11 puts the board itself at 780x660, which brings the whole
-// page (board + HUD + title) close to an 800x600 "resolution" -- the classic
-// screen size this asked to target -- without touching the grid or gameplay.
-export const CELL = 60;
+// NB: there is deliberately no CELL here any more. The screen is a fixed
+// 800x600, so tile size is whatever makes the chosen grid fit inside it --
+// see cellSizeFor in layout.ts, which is the single place that decides it.
 export const BOMB_FUSE_MS = 1500;
 export const EXPLOSION_MS = 500;
 export const ENEMY_MOVE_MS = 500;

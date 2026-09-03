@@ -2,8 +2,14 @@ import { useState } from "react";
 import Bomberman from "./bomberman";
 import Menu from "./Menu";
 import { DEFAULT_SETTINGS } from "./gameSettings";
-import type { GameSettings, GridSizeId } from "./gameSettings";
-import { FRAME_PADDING, frameSize } from "./layout";
+import type { GameSettings } from "./gameSettings";
+import {
+  FRAME_PADDING,
+  SCREEN_HEIGHT,
+  SCREEN_WIDTH,
+  UI_LINE_HEIGHT,
+} from "./layout";
+import GameShell from "./GameShell";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
 
 type Screen = "menu" | "playing" | "exited";
@@ -13,15 +19,7 @@ type Screen = "menu" | "playing" | "exited";
  * ignored on any tab the page didn't open itself via script -- so "Exit" is
  * honest about that instead of pretending to close anything.
  */
-function ExitScreen({
-  gridSize,
-  onBackToMenu,
-}: {
-  gridSize: GridSizeId;
-  onBackToMenu: () => void;
-}) {
-  // Same frame as the menu and the game, so leaving never resizes the window.
-  const frame = frameSize(gridSize);
+function ExitScreen({ onBackToMenu }: { onBackToMenu: () => void }) {
   return (
     <div
       style={{
@@ -33,13 +31,13 @@ function ExitScreen({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
-        // See bomberman.tsx / Menu.tsx: resets the marketing page's inherited
-        // 145% line-height, which computes to a fixed ~23px regardless of
-        // this UI's smaller font sizes.
-        lineHeight: "normal",
+        // pinned rather than inherited, for the reasons in layout.ts
+        lineHeight: UI_LINE_HEIGHT,
         color: PAL.ui,
-        width: frame.width,
-        height: frame.height,
+        // the same fixed screen as the menu and the game, so leaving one for
+        // another never changes the size of anything
+        width: SCREEN_WIDTH,
+        height: SCREEN_HEIGHT,
         boxSizing: "border-box",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
       }}
@@ -101,21 +99,24 @@ function App() {
   const [screen, setScreen] = useState<Screen>("menu");
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
 
-  if (screen === "playing") {
-    return <Bomberman settings={settings} onBackToMenu={() => setScreen("menu")} />;
-  }
-  if (screen === "exited") {
-    return (
-      <ExitScreen gridSize={settings.gridSize} onBackToMenu={() => setScreen("menu")} />
-    );
-  }
+  // One shell around every screen: it owns the letterboxing and the scale that
+  // fits the fixed 800x600 game to whatever monitor it's on, so no screen
+  // inside it ever has to think about the viewport.
   return (
-    <Menu
-      settings={settings}
-      onChangeSettings={setSettings}
-      onPlay={() => setScreen("playing")}
-      onExit={() => setScreen("exited")}
-    />
+    <GameShell>
+      {screen === "playing" ? (
+        <Bomberman settings={settings} onBackToMenu={() => setScreen("menu")} />
+      ) : screen === "exited" ? (
+        <ExitScreen onBackToMenu={() => setScreen("menu")} />
+      ) : (
+        <Menu
+          settings={settings}
+          onChangeSettings={setSettings}
+          onPlay={() => setScreen("playing")}
+          onExit={() => setScreen("exited")}
+        />
+      )}
+    </GameShell>
   );
 }
 

@@ -9,7 +9,10 @@ export type DifficultyId = "easy" | "normal" | "hard";
 
 export type GridSizeConfig = { label: string; cols: number; rows: number };
 
-/** Tile size (CELL) stays fixed, so a bigger grid means a bigger board on screen. */
+/**
+ * The screen is a fixed size, so it is the tiles that give: a bigger grid is
+ * drawn with smaller ones in the same window. See cellSizeFor in layout.ts.
+ */
 export const GRID_SIZES: Record<GridSizeId, GridSizeConfig> = {
   small: { label: "SMALL", cols: 11, rows: 9 },
   medium: { label: "MEDIUM", cols: 13, rows: 11 },
