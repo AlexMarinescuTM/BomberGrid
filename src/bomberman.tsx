@@ -245,6 +245,12 @@ export default function Bomberman({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
+        // index.css sets a 145% line-height on :root for the marketing page;
+        // inherited as-is it becomes a fixed ~23px regardless of this UI's much
+        // smaller font sizes, which blew the power-up strip out of its fixed
+        // height. Reset it so every descendant's line-height scales with its
+        // own font-size instead.
+        lineHeight: "normal",
         color: PAL.ui,
         // fixed, and identical to every other screen -- see layout.ts
         width: frame.width,
@@ -659,6 +665,7 @@ export default function Bomberman({
             gap: 22,
             zIndex: 10,
             fontFamily: PIXEL_FONT,
+            lineHeight: "normal",
           }}
         >
           <div

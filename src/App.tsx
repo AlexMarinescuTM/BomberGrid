@@ -33,6 +33,10 @@ function ExitScreen({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
+        // See bomberman.tsx / Menu.tsx: resets the marketing page's inherited
+        // 145% line-height, which computes to a fixed ~23px regardless of
+        // this UI's smaller font sizes.
+        lineHeight: "normal",
         color: PAL.ui,
         width: frame.width,
         height: frame.height,

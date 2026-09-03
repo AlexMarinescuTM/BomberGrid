@@ -136,6 +136,10 @@ export default function Menu({
         padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
+        // index.css's :root sets a 145% line-height for the marketing page;
+        // inherited as-is it's a fixed ~23px regardless of this UI's smaller
+        // font sizes. Reset it so line-height scales with each element's own.
+        lineHeight: "normal",
         color: PAL.ui,
         width: frame.width,
         height: frame.height,
