@@ -403,7 +403,7 @@ export default function Bomberman({
             const blast = explodedMap.get(key);
             const tile =
               type === "wall"
-                ? wallTileStyle()
+                ? wallTileStyle(x, y)
                 : type === "brick"
                   ? brickTileStyle(x, y)
                   : floorTileStyle(x, y);

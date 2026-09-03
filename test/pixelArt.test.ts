@@ -5,7 +5,10 @@ import {
   BOMB_COLORS,
   CRATE_COLORS,
   CRATE_SPRITES,
+  WALL_COLORS,
+  WALL_SPRITES,
   crateImage,
+  wallImage,
   spriteDataUri,
   spriteRuns,
   BOMB_FUSE_FRAMES,
@@ -54,6 +57,13 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
       `CRATE[${i}]`,
       rows,
       CRATE_COLORS,
+    ]
+  ),
+  ...WALL_SPRITES.map(
+    (rows, i): [string, readonly string[], Record<string, string>] => [
+      `WALL[${i}]`,
+      rows,
+      WALL_COLORS,
     ]
   ),
   ...frames("PLAYER_IDLE", PLAYER_IDLE_FRAMES, PLAYER_COLORS),
@@ -135,6 +145,22 @@ describe("spriteDataUri", () => {
   it("paints every colour of the art", () => {
     expect(svg).toContain('fill="#000000"');
     expect(svg).toContain('fill="#ffffff"');
+  });
+});
+
+describe("wallImage", () => {
+  it("gives neighbouring rock different splits, so a run of it is not repeated", () => {
+    expect(wallImage(0, 0)).not.toBe(wallImage(1, 0));
+  });
+
+  it("is stable for a given tile", () => {
+    expect(wallImage(3, 4)).toBe(wallImage(3, 4));
+  });
+
+  it("handles every tile on any board without falling off the list", () => {
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) expect(wallImage(x, y)).toBeTruthy();
+    }
   });
 });
 

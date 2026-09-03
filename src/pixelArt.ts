@@ -36,6 +36,8 @@ export const PAL = {
   wallMid: "#525f92",
   wallLo: "#2f3760",
   wallInk: "#171c34",
+  /** Deeper than the shaded face but short of the outline: the pits in the rock. */
+  wallPit: "#232a4a",
 
   brickHi: "#e9974a",
   brickMid: "#bd6229",
@@ -395,14 +397,77 @@ export const HEART_COLORS_DIM: Record<string, string> = { R: "#39293a", h: "#443
 // bevel: light on the top/left, shadow on the bottom/right. Zero blur radius
 // keeps every edge on the pixel grid.
 
-export function wallTileStyle(): CSSProperties {
+// --- solid rock -------------------------------------------------------------
+// The unbreakable tiles, drawn the same way as the crates and for the same
+// reason: a flat fill with a 4px bevel is a bevel drawn for one tile size, and
+// it only ever said "block". Rock instead -- a mass split into facets by dark
+// seams, each facet lit along its top and left and shaded along its bottom and
+// right, with chips and pitting to break up the faces. The seams are what does
+// the work: an unbroken rectangle reads as masonry, a cracked one as stone.
+
+export const WALL_SPRITES = [
+  [
+    // Corners knocked off rather than square, a lit crown along the top, the
+    // shadow climbing diagonally out of the bottom-right, and pitting scattered
+    // over the face -- it is the pitting that does most of the work. A clean
+    // gradient reads as a pebble; a pocked one reads as stone.
+    ".KKKKKKKKKKKKKK.",
+    "KHHHHHHHHHHHHMDK",
+    "KHMMMMHHHHMMMMDK",
+    "KMMMMMMMMHMMMMLK",
+    "KMMDMMMMMMMMLMLK",
+    "KMMMMMMMMMDMLLLK",
+    "KHMMMMMMMDMLMLLK",
+    "KMMMMDMMDMLMLDLK",
+    "KMMMMMMMMLMLLLLK",
+    "KMMDKMMMLMLLLLLK", // a short fissure, not a seam clean through the tile
+    "KMMMMMMLMLLLDLLK",
+    "KMMMMMLMLLLLLLLK",
+    "KMMHMMLMLLDLLLLK",
+    "KMMLMLLLLLLLLLLK",
+    "KMLLLLLLLLLLLLDK",
+    ".KKKKKKKKKKKKKK.",
+  ],
+  [
+    ".KKKKKKKKKKKKKK.",
+    "KHHHHHHHHHHHHMDK",
+    "KHMMMHHHHMMMMMDK",
+    "KMMMMMMMMMMMMMLK",
+    "KMDMMMMMDMMMLMLK",
+    "KMMMMMDMMMMMMLLK",
+    "KMMMDMMMMMMLMLLK",
+    "KMMMMMMMDMMDLLLK",
+    "KHMMDMMMMLMLLLLK",
+    "KMMMMMMMKMLLLDLK", // this one has cracked the other way
+    "KMMMMMMKMLLLLLLK",
+    "KMMDMMKMMLLMLLLK",
+    "KMMMMMMLMLLDLLLK",
+    "KMMMLMLLLLLLLLLK",
+    "KMLLLLLDLLLLLLLK",
+    ".KKKKKKKKKKKKKK.",
+  ],
+] as const;
+
+export const WALL_COLORS: Record<string, string> = {
+  K: PAL.wallInk,
+  H: PAL.wallHi,
+  M: PAL.wallMid,
+  L: PAL.wallLo,
+  D: PAL.wallPit,
+};
+
+const WALL_IMAGES = WALL_SPRITES.map((rows) => spriteDataUri(rows, WALL_COLORS));
+
+/** Which way the rock on a given tile happens to have split. */
+export function wallImage(x: number, y: number): string {
+  const n = WALL_IMAGES.length;
+  return WALL_IMAGES[(((x + 3 * y) % n) + n) % n];
+}
+
+export function wallTileStyle(x: number, y: number): CSSProperties {
   return {
-    background: PAL.wallMid,
-    boxShadow: [
-      `inset 0 0 0 1px ${PAL.wallInk}`,
-      `inset 4px 4px 0 ${PAL.wallHi}`,
-      `inset -4px -4px 0 ${PAL.wallLo}`,
-    ].join(", "),
+    backgroundImage: wallImage(x, y),
+    backgroundSize: "100% 100%",
   };
 }
 
