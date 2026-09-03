@@ -5,13 +5,14 @@ import {
   CELL,
   COLS,
   DEATH_ANIM_MS,
-  ENEMY_MOVE_MS,
   MAX_BOMBS,
   PLAYER_MOVE_MS,
   ROWS,
 } from "./bomberman.types";
 import type { ExplosionCell } from "./bomberman.types";
 import { useBombermanGame } from "./useBombermanGame";
+import type { GameSettings } from "./gameSettings";
+import { FRAME_GAP, FRAME_PADDING, POWERUP_STRIP_H, frameSize } from "./layout";
 import { BOMB_KICK_MS } from "./bombKick";
 import { CRATE_BREAK_MS, crateShards } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
@@ -43,28 +44,20 @@ import {
   PLAYER_IDLE_MS,
   brickTileStyle,
   floorTileStyle,
+  panelStyle,
   wallTileStyle,
 } from "./pixelArt";
 import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
 
-// Entities are drawn at 2x the 16px sprite grid so every pixel lands on a whole
-// screen pixel; the 4px margin centres that 32px sprite inside a 40px tile.
-const SPRITE_PX = 32;
+// Entities are drawn at 3x the 16px sprite grid so every pixel lands on a whole
+// screen pixel; the 6px margin centres that 48px sprite inside a 60px tile.
+// Keep this an integer multiple of 16 (and CELL's scale) if either ever changes,
+// or the pixel art stops landing on whole screen pixels and starts blurring.
+const SPRITE_PX = 48;
 const SPRITE_INSET = (CELL - SPRITE_PX) / 2;
 
 // Hard-banded fireball -- concentric rings with no soft falloff anywhere.
 const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
-
-function panelStyle(): React.CSSProperties {
-  return {
-    background: PAL.panel,
-    boxShadow: [
-      `inset 0 0 0 1px ${PAL.ink}`,
-      `inset 3px 3px 0 ${PAL.panelHi}`,
-      `inset -3px -3px 0 ${PAL.panelLo}`,
-    ].join(", "),
-  };
-}
 
 const POWERUP_ART: Record<
   PowerUpKind,
@@ -198,7 +191,13 @@ function EmberPlume({ left, top }: { left: number; top: number }) {
   );
 }
 
-export default function Bomberman() {
+export default function Bomberman({
+  settings,
+  onBackToMenu,
+}: {
+  settings: GameSettings;
+  onBackToMenu: () => void;
+}) {
   const {
     grid,
     player,
@@ -220,7 +219,14 @@ export default function Bomberman() {
     respawnKey,
     roundKey,
     restart,
-  } = useBombermanGame();
+    enemyMoveMs,
+  } = useBombermanGame(settings);
+
+  // The grid's own shape drives layout rather than the fixed COLS/ROWS
+  // constants, since the menu's grid-size choice can make it any size.
+  const cols = grid[0]?.length ?? COLS;
+  const rows = grid.length || ROWS;
+  const frame = frameSize(settings.gridSize);
 
   const isInvincible = activePowerUps.some((a) => a.kind === "invincible");
 
@@ -235,12 +241,15 @@ export default function Bomberman() {
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: 16,
-        padding: 24,
+        gap: FRAME_GAP,
+        padding: FRAME_PADDING,
         background: PAL.void,
         fontFamily: PIXEL_FONT,
         color: PAL.ui,
-        width: "fit-content",
+        // fixed, and identical to every other screen -- see layout.ts
+        width: frame.width,
+        height: frame.height,
+        boxSizing: "border-box",
         imageRendering: "pixelated",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
       }}
@@ -267,7 +276,7 @@ export default function Bomberman() {
           alignItems: "center",
           gap: 18,
           padding: "10px 14px",
-          width: COLS * CELL - 8,
+          width: cols * CELL - 8,
           boxSizing: "border-box",
         }}
       >
@@ -296,16 +305,21 @@ export default function Bomberman() {
       </div>
 
       {/* ---- power-ups: drops waiting on the floor and effects in hand, both
-           counting down in the same strip ---- */}
-      {(powerUpDrops.length > 0 || activePowerUps.length > 0) && (
+           counting down in the same strip. The row is always present, even
+           when empty, so picking one up never resizes the frame or shunts the
+           board around mid-round -- it just fades its panel in. ---- */}
+      {(() => {
+        const hasAny = powerUpDrops.length > 0 || activePowerUps.length > 0;
+        return (
         <div
           style={{
-            ...panelStyle(),
+            ...(hasAny ? panelStyle() : null),
             display: "flex",
             alignItems: "center",
             gap: 8,
             padding: "6px 10px",
-            width: COLS * CELL - 8,
+            width: cols * CELL - 8,
+            height: POWERUP_STRIP_H,
             boxSizing: "border-box",
             flexWrap: "wrap",
           }}
@@ -327,14 +341,27 @@ export default function Bomberman() {
             />
           ))}
         </div>
-      )}
+        );
+      })()}
 
+      {/* Absorbs whatever vertical slack the fixed frame height leaves over,
+          centring the board in it rather than letting a few stray pixels
+          overflow or pile up at the bottom. */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
       {/* ---- board ---- */}
       <div
         style={{
           position: "relative",
-          width: COLS * CELL,
-          height: ROWS * CELL,
+          width: cols * CELL,
+          height: rows * CELL,
           background: PAL.floorB,
           overflow: "hidden",
           boxShadow: flash
@@ -481,7 +508,7 @@ export default function Bomberman() {
                     transformOrigin: "50% 100%",
                     transition: burning
                       ? "none"
-                      : `left ${ENEMY_MOVE_MS}ms linear, top ${ENEMY_MOVE_MS}ms linear`,
+                      : `left ${enemyMoveMs}ms linear, top ${enemyMoveMs}ms linear`,
                     animation: burning
                       ? `px-incinerate ${DEATH_ANIM_MS}ms steps(10) forwards`
                       : undefined,
@@ -604,6 +631,7 @@ export default function Bomberman() {
           }}
         />
       </div>
+      </div>
 
       <div
         style={{
@@ -654,27 +682,50 @@ export default function Bomberman() {
             >
               {status === "won" ? "GRID CLEARED" : "GAME OVER"}
             </div>
-            <button
-              onClick={restart}
-              style={{
-                padding: "12px 20px",
-                fontSize: 10,
-                letterSpacing: 1,
-                background: PAL.gold,
-                color: PAL.ink,
-                border: "none",
-                borderRadius: 0,
-                cursor: "pointer",
-                fontFamily: "inherit",
-                boxShadow: [
-                  `inset 0 0 0 1px ${PAL.ink}`,
-                  `inset 3px 3px 0 #ffe98a`,
-                  `inset -3px -3px 0 #b8860b`,
-                ].join(", "),
-              }}
-            >
-              PLAY AGAIN
-            </button>
+            <div style={{ display: "flex", gap: 12 }}>
+              <button
+                onClick={restart}
+                style={{
+                  padding: "12px 20px",
+                  fontSize: 10,
+                  letterSpacing: 1,
+                  background: PAL.gold,
+                  color: PAL.ink,
+                  border: "none",
+                  borderRadius: 0,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  boxShadow: [
+                    `inset 0 0 0 1px ${PAL.ink}`,
+                    `inset 3px 3px 0 #ffe98a`,
+                    `inset -3px -3px 0 #b8860b`,
+                  ].join(", "),
+                }}
+              >
+                PLAY AGAIN
+              </button>
+              <button
+                onClick={onBackToMenu}
+                style={{
+                  padding: "12px 20px",
+                  fontSize: 10,
+                  letterSpacing: 1,
+                  background: PAL.panel,
+                  color: PAL.ui,
+                  border: "none",
+                  borderRadius: 0,
+                  cursor: "pointer",
+                  fontFamily: "inherit",
+                  boxShadow: [
+                    `inset 0 0 0 1px ${PAL.ink}`,
+                    `inset 3px 3px 0 ${PAL.panelHi}`,
+                    `inset -3px -3px 0 ${PAL.panelLo}`,
+                  ].join(", "),
+                }}
+              >
+                MAIN MENU
+              </button>
+            </div>
           </div>
         </div>
       )}

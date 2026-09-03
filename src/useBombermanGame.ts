@@ -4,7 +4,6 @@ import {
   CELL,
   DEATH_ANIM_MS,
   DIR_KEYS,
-  ENEMY_MOVE_MS,
   EXPLOSION_MS,
   MAX_BOMBS,
   PLAYER_MOVE_MS,
@@ -50,13 +49,23 @@ import {
   nextRoamingKind,
   swapRoamingDrop,
 } from "./roamingPowerUps";
+import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES } from "./gameSettings";
+import type { GameSettings } from "./gameSettings";
 
-export function useBombermanGame() {
+export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
+  // Fixed for the hook's lifetime -- changing either means returning to the
+  // menu (unmounting this) rather than a mid-round setting change, so reading
+  // them once via a ref is enough; no need to react to `settings` changing.
+  const gridConfig = GRID_SIZES[settings.gridSize];
+  const difficulty = DIFFICULTIES[settings.difficulty];
+
   const initialGridRef = useRef<CellType[][] | null>(null);
-  if (!initialGridRef.current) initialGridRef.current = makeGrid();
+  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows);
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
-  const [enemies, setEnemies] = useState<Enemy[]>(() => makeEnemies(initialGridRef.current!));
+  const [enemies, setEnemies] = useState<Enemy[]>(() =>
+    makeEnemies(initialGridRef.current!, difficulty.enemyCount)
+  );
   const [bombs, setBombs] = useState<Bomb[]>([]);
   // bombsAvailable is the ammo the player can actually spend right now. It only
   // drops when a bomb is placed and only rises from pickups (a bomb detonating
@@ -74,7 +83,7 @@ export function useBombermanGame() {
   const [rescueNotice, setRescueNotice] = useState<number | null>(null);
   const [explosions, setExplosions] = useState<Explosion[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
-  const [lives, setLives] = useState(3);
+  const [lives, setLives] = useState(difficulty.lives);
   const [status, setStatus] = useState<"playing" | "won" | "lost">("playing");
   const [flash, setFlash] = useState(false);
   // While playerDeath is set the player is mid-animation: frozen, harmless to
@@ -615,6 +624,7 @@ export function useBombermanGame() {
           facing: en.facing,
           target,
           isOpen,
+          chaseChance: difficulty.chaseChance,
         });
         if (step) moves.set(en.id, step); // no step == walled in
       }
@@ -640,9 +650,9 @@ export function useBombermanGame() {
       });
       enemiesRef.current = nextEnemies;
       setEnemies(nextEnemies);
-    }, ENEMY_MOVE_MS);
+    }, difficulty.enemyMoveMs);
     return () => clearInterval(t);
-  }, [status]);
+  }, [status, difficulty.enemyMoveMs, difficulty.chaseChance]);
 
   // --- contact check: enemy catches player ---
   // Polled rather than run off state changes, because both parties glide between
@@ -666,7 +676,7 @@ export function useBombermanGame() {
           { x: en.fromX, y: en.fromY },
           { x: en.x, y: en.y },
           en.movedAt,
-          ENEMY_MOVE_MS,
+          difficulty.enemyMoveMs,
           stamp
         );
         if (isCaught(here, there)) {
@@ -676,7 +686,7 @@ export function useBombermanGame() {
       }
     }, 40);
     return () => clearInterval(t);
-  }, [status, hitPlayer]);
+  }, [status, hitPlayer, difficulty.enemyMoveMs]);
 
   // --- collision check: player picks up a bomb pickup ---
   useEffect(() => {
@@ -884,8 +894,8 @@ export function useBombermanGame() {
   }, [playerDeath, hasDyingEnemy]);
 
   const restart = useCallback(() => {
-    const newGrid = makeGrid(); // fresh procedural board every round
-    const newEnemies = makeEnemies(newGrid);
+    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows); // fresh procedural board every round
+    const newEnemies = makeEnemies(newGrid, difficulty.enemyCount);
 
     // Every ref is re-pointed synchronously, not just left to the next render.
     // Timers already in flight (the bomb fuse, the enemy AI, the contact check)
@@ -899,7 +909,7 @@ export function useBombermanGame() {
     powerUpDropsRef.current = [];
     activePowerUpsRef.current = [];
     bombsAvailableRef.current = MAX_BOMBS;
-    livesRef.current = 3;
+    livesRef.current = difficulty.lives;
     playerRef.current = PLAYER_SPAWN;
     playerFromRef.current = PLAYER_SPAWN;
     playerMovedAtRef.current = 0;
@@ -923,14 +933,14 @@ export function useBombermanGame() {
     setRescueNotice(null);
     setExplosions([]);
     setParticles([]);
-    setLives(3);
+    setLives(difficulty.lives);
     setPlayerDeath(null);
     setRespawnKey((k) => k + 1);
     // bumps the render keys so entities remount at their spawns rather than
     // gliding there from wherever the last round left them
     setRoundKey((k) => k + 1);
     setStatus("playing");
-  }, []);
+  }, [gridConfig, difficulty]);
 
   return {
     grid,
@@ -953,5 +963,9 @@ export function useBombermanGame() {
     respawnKey,
     roundKey,
     restart,
+    // exposed so the render matches its CSS transition duration to the actual
+    // move cadence -- otherwise a non-normal difficulty would visually glide
+    // enemies at the wrong speed relative to how often they really step
+    enemyMoveMs: difficulty.enemyMoveMs,
   };
 }

@@ -1,0 +1,50 @@
+// ---------------------------------------------------------------------------
+// Menu-selectable settings: how big the board is, and how dangerous the
+// enemies are. Chosen before a round starts and held fixed for its duration --
+// changing either means returning to the menu, not a mid-round toggle.
+// ---------------------------------------------------------------------------
+
+export type GridSizeId = "small" | "medium" | "large";
+export type DifficultyId = "easy" | "normal" | "hard";
+
+export type GridSizeConfig = { label: string; cols: number; rows: number };
+
+/** Tile size (CELL) stays fixed, so a bigger grid means a bigger board on screen. */
+export const GRID_SIZES: Record<GridSizeId, GridSizeConfig> = {
+  small: { label: "SMALL", cols: 11, rows: 9 },
+  medium: { label: "MEDIUM", cols: 13, rows: 11 },
+  large: { label: "LARGE", cols: 17, rows: 13 },
+};
+
+export const GRID_SIZE_IDS: readonly GridSizeId[] = ["small", "medium", "large"];
+
+export type DifficultyConfig = {
+  label: string;
+  /** How many enemies spawn -- normal is today's original 3. */
+  enemyCount: number;
+  /** How often the enemy-move tick fires; lower is faster. */
+  enemyMoveMs: number;
+  /** Odds a given enemy step is a deliberate hunt rather than a wander. */
+  chaseChance: number;
+  /** Starting (and restart) life total. */
+  lives: number;
+};
+
+/** `normal` reproduces the game's original, unmodified balance exactly. */
+export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
+  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 600, chaseChance: 0.15, lives: 4 },
+  normal: { label: "NORMAL", enemyCount: 3, enemyMoveMs: 500, chaseChance: 0.25, lives: 3 },
+  hard: { label: "HARD", enemyCount: 4, enemyMoveMs: 380, chaseChance: 0.4, lives: 2 },
+};
+
+export const DIFFICULTY_IDS: readonly DifficultyId[] = ["easy", "normal", "hard"];
+
+export type GameSettings = {
+  gridSize: GridSizeId;
+  difficulty: DifficultyId;
+};
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  gridSize: "medium",
+  difficulty: "normal",
+};

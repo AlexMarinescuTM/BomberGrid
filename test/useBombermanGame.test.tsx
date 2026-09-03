@@ -7,6 +7,7 @@ import * as blast from "../src/blast";
 import * as bombPickups from "../src/bombPickups";
 import { BOMB_KICK_MS } from "../src/bombKick";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
+import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
 
 // The hook creates its own board via gridGeneration, with random crate
 // placement -- unusable for assertions that need a known layout. Mocked so
@@ -79,6 +80,91 @@ afterEach(() => {
   cleanup(); // unmounts, running effect cleanup (removes each test's window listeners)
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+describe("menu-selected settings", () => {
+  it("with no settings passed, behaves exactly as the original fixed game", () => {
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
+    expect(result.current.enemyMoveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemyCount);
+  });
+
+  it("passes the selected grid size to makeGrid, at mount and again on restart", () => {
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "large", difficulty: "normal" })
+    );
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+
+    vi.mocked(makeGrid).mockClear();
+    act(() => result.current.restart());
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+  });
+
+  it("passes the selected difficulty's enemy count to makeEnemies, at mount and on restart", () => {
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemyCount);
+
+    vi.mocked(makeEnemies).mockClear();
+    act(() => result.current.restart());
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemyCount);
+  });
+
+  it("starts (and restarts) with the selected difficulty's life total", () => {
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "easy" })
+    );
+    expect(result.current.lives).toBe(DIFFICULTIES.easy.lives);
+
+    act(() => result.current.restart());
+    expect(result.current.lives).toBe(DIFFICULTIES.easy.lives);
+  });
+
+  it("reports the selected difficulty's move speed, for the render to match its animation to", () => {
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    expect(result.current.enemyMoveMs).toBe(DIFFICULTIES.hard.enemyMoveMs);
+  });
+
+  it("actually moves enemies on the selected difficulty's cadence, not the fixed original one", () => {
+    // Hard's enemy tick (380ms) is faster than the original fixed 500ms one --
+    // advancing by exactly 500ms should already have produced a move.
+    const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 3, y: 1, fromX: 3, fromY: 1 }]));
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    const start = { x: result.current.enemies[0].x, y: result.current.enemies[0].y };
+    act(() => vi.advanceTimersByTime(DIFFICULTIES.hard.enemyMoveMs));
+    const moved = result.current.enemies[0];
+    expect(moved.x === start.x && moved.y === start.y).toBe(false);
+  });
 });
 
 describe("bomb -> fuse -> detonation", () => {

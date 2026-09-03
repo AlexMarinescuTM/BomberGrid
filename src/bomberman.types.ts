@@ -1,7 +1,10 @@
 // ---- Config ----
 export const COLS = 13;
 export const ROWS = 11;
-export const CELL = 40;
+// 60px tiles at 13x11 puts the board itself at 780x660, which brings the whole
+// page (board + HUD + title) close to an 800x600 "resolution" -- the classic
+// screen size this asked to target -- without touching the grid or gameplay.
+export const CELL = 60;
 export const BOMB_FUSE_MS = 1500;
 export const EXPLOSION_MS = 500;
 export const ENEMY_MOVE_MS = 500;

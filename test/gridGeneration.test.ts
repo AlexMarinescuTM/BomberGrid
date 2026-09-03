@@ -142,4 +142,99 @@ describe("makeEnemies", () => {
     const b = makeEnemies(makeGrid()).map((e) => e.id);
     expect(a).toEqual(b);
   });
+
+  it("spawns a fourth enemy at the board's centre when asked for one", () => {
+    const g = makeGrid();
+    const four = makeEnemies(g, 4);
+    expect(four).toHaveLength(4);
+    // sits on genuinely open floor like every other spawn -- nearestEmptyCell
+    // covers it landing on a wall pillar or a crate at the exact centre tile
+    for (const e of four) expect(g[e.y][e.x]).toBe("empty");
+  });
+
+  it("drops enemies from the end of the list first as count decreases", () => {
+    const g = makeGrid();
+    const three = makeEnemies(g, 3).map((e) => `${e.x},${e.y}`);
+    const two = makeEnemies(g, 2).map((e) => `${e.x},${e.y}`);
+    const one = makeEnemies(g, 1).map((e) => `${e.x},${e.y}`);
+    expect(two).toEqual(three.slice(0, 2));
+    expect(one).toEqual(three.slice(0, 1));
+  });
+
+  it("spawns nothing when asked for zero", () => {
+    expect(makeEnemies(makeGrid(), 0)).toEqual([]);
+  });
+});
+
+describe("custom board sizes (the menu's grid-size choice)", () => {
+  it("makeGrid honours explicit cols/rows instead of the fixed constants", () => {
+    const g = makeGrid(11, 9);
+    expect(g).toHaveLength(9);
+    expect(g.every((row) => row.length === 11)).toBe(true);
+  });
+
+  it("still walls the border and keeps every spawn pocket clear at a smaller size", () => {
+    const cols = 11;
+    const rows = 9;
+    const pockets: Pos[] = [
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 },
+      { x: cols - 2, y: 1 }, { x: cols - 3, y: 1 }, { x: cols - 2, y: 2 },
+      { x: 1, y: rows - 2 }, { x: 2, y: rows - 2 }, { x: 1, y: rows - 3 },
+      { x: cols - 2, y: rows - 2 }, { x: cols - 3, y: rows - 2 }, { x: cols - 2, y: rows - 3 },
+    ];
+    for (let i = 0; i < 100; i++) {
+      const g = makeGrid(cols, rows);
+      expect(g[0].every((c) => c === "wall")).toBe(true);
+      expect(g[rows - 1].every((c) => c === "wall")).toBe(true);
+      for (const p of pockets) expect(g[p.y][p.x]).not.toBe("brick");
+    }
+  });
+
+  it("also works at a larger size", () => {
+    const cols = 17;
+    const rows = 13;
+    const g = makeGrid(cols, rows);
+    expect(g).toHaveLength(rows);
+    expect(g.every((row) => row.length === cols)).toBe(true);
+    expect(g[0].every((c) => c === "wall") && g[rows - 1].every((c) => c === "wall")).toBe(true);
+  });
+
+  it("makeEnemies derives its spawn corners from the grid it is given, not the fixed constants", () => {
+    const cols = 11;
+    const rows = 9;
+    const g = makeGrid(cols, rows);
+    const enemies = makeEnemies(g, 3);
+    expect(enemies).toHaveLength(3);
+    for (const e of enemies) {
+      expect(e.x).toBeGreaterThanOrEqual(0);
+      expect(e.x).toBeLessThan(cols);
+      expect(e.y).toBeGreaterThanOrEqual(0);
+      expect(e.y).toBeLessThan(rows);
+      expect(g[e.y][e.x]).toBe("empty");
+    }
+    // genuinely at the smaller board's corners, not the original 13x11 ones
+    expect(enemies.some((e) => e.x === cols - 2 && e.y === 1)).toBe(true);
+  });
+
+  it("keeps every non-wall tile reachable at every menu-offered size", () => {
+    for (const [cols, rows] of [[11, 9], [13, 11], [17, 13]] as const) {
+      const g = makeGrid(cols, rows);
+      const passable = (x: number, y: number) => g[y]?.[x] !== undefined && g[y][x] !== "wall";
+      const seen = new Set<string>(["1,1"]);
+      const queue: Pos[] = [{ x: 1, y: 1 }];
+      const dirs = [{ dx: 1, dy: 0 }, { dx: -1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }];
+      while (queue.length) {
+        const cur = queue.shift()!;
+        for (const { dx, dy } of dirs) {
+          const nx = cur.x + dx, ny = cur.y + dy, key = `${nx},${ny}`;
+          if (seen.has(key) || !passable(nx, ny)) continue;
+          seen.add(key);
+          queue.push({ x: nx, y: ny });
+        }
+      }
+      let totalPassable = 0;
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (passable(x, y)) totalPassable++;
+      expect(seen.size).toBe(totalPassable);
+    }
+  });
 });

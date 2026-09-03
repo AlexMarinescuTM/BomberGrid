@@ -1,12 +1,17 @@
 import { COLS, ROWS } from "./bomberman.types";
 import type { CellType, Pos, Enemy } from "./bomberman.types";
 
-export function makeGrid(): CellType[][] {
+/**
+ * Builds a procedurally generated board of the given size. `cols`/`rows`
+ * default to the original fixed dimensions, so existing callers (and the
+ * "medium" grid size preset) are unaffected.
+ */
+export function makeGrid(cols: number = COLS, rows: number = ROWS): CellType[][] {
   const grid: CellType[][] = [];
-  for (let y = 0; y < ROWS; y++) {
+  for (let y = 0; y < rows; y++) {
     const row: CellType[] = [];
-    for (let x = 0; x < COLS; x++) {
-      if (x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) {
+    for (let x = 0; x < cols; x++) {
+      if (x === 0 || y === 0 || x === cols - 1 || y === rows - 1) {
         row.push("wall");
       } else if (x % 2 === 0 && y % 2 === 0) {
         row.push("wall");
@@ -16,15 +21,15 @@ export function makeGrid(): CellType[][] {
     }
     grid.push(row);
   }
-  // scatter bricks, but keep all four spawn corners (player + 3 enemies) clear
+  // scatter bricks, but keep the player's and every enemy's spawn corner clear
   const clearZones: Pos[] = [
     { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 },
-    { x: COLS - 2, y: ROWS - 2 }, { x: COLS - 3, y: ROWS - 2 }, { x: COLS - 2, y: ROWS - 3 },
-    { x: COLS - 2, y: 1 }, { x: COLS - 3, y: 1 }, { x: COLS - 2, y: 2 },
-    { x: 1, y: ROWS - 2 }, { x: 2, y: ROWS - 2 }, { x: 1, y: ROWS - 3 },
+    { x: cols - 2, y: rows - 2 }, { x: cols - 3, y: rows - 2 }, { x: cols - 2, y: rows - 3 },
+    { x: cols - 2, y: 1 }, { x: cols - 3, y: 1 }, { x: cols - 2, y: 2 },
+    { x: 1, y: rows - 2 }, { x: 2, y: rows - 2 }, { x: 1, y: rows - 3 },
   ];
-  for (let y = 1; y < ROWS - 1; y++) {
-    for (let x = 1; x < COLS - 1; x++) {
+  for (let y = 1; y < rows - 1; y++) {
+    for (let x = 1; x < cols - 1; x++) {
       if (grid[y][x] !== "empty") continue;
       if (clearZones.some((p) => p.x === x && p.y === y)) continue;
       if (Math.random() < 0.62) grid[y][x] = "brick";
@@ -61,12 +66,26 @@ export function nearestEmptyCell(grid: CellType[][], from: Pos): Pos {
   return from; // fallback, should not happen
 }
 
-export function makeEnemies(grid: CellType[][]): Enemy[] {
+/**
+ * Spawns up to four enemies at fixed points around the board: the three
+ * original corners (top-right, bottom-left, bottom-right -- top-left is
+ * always the player's), plus the centre for a difficulty that wants a fourth.
+ * `count` below 3 just takes the first that many, so "easy" drops the
+ * bottom-right enemy rather than picking arbitrarily.
+ *
+ * Sized off `grid` itself rather than the fixed COLS/ROWS constants, so it
+ * works for whatever board dimensions `makeGrid` was actually called with.
+ */
+export function makeEnemies(grid: CellType[][], count: number = 3): Enemy[] {
+  const cols = grid[0]?.length ?? COLS;
+  const rows = grid.length || ROWS;
   const spots = [
-    { x: COLS - 2, y: 1 },
-    { x: 1, y: ROWS - 2 },
-    { x: COLS - 2, y: ROWS - 2 },
-  ];
+    { x: cols - 2, y: 1 },
+    { x: 1, y: rows - 2 },
+    { x: cols - 2, y: rows - 2 },
+    { x: Math.floor(cols / 2), y: Math.floor(rows / 2) },
+  ].slice(0, Math.max(0, count));
+
   return spots.map((p, i) => {
     const safe = nearestEmptyCell(grid, p);
     return {

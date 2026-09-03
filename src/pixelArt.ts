@@ -9,6 +9,18 @@ import type { CSSProperties } from "react";
 
 export const PIXEL_FONT = "'Press Start 2P', 'Courier New', monospace";
 
+/** The beveled dark panel used for every HUD/menu/overlay surface in the game. */
+export function panelStyle(): CSSProperties {
+  return {
+    background: PAL.panel,
+    boxShadow: [
+      `inset 0 0 0 1px ${PAL.ink}`,
+      `inset 3px 3px 0 ${PAL.panelHi}`,
+      `inset -3px -3px 0 ${PAL.panelLo}`,
+    ].join(", "),
+  };
+}
+
 export const PAL = {
   ink: "#0b0b14",
   void: "#0a0a12",
