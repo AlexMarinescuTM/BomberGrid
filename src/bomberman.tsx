@@ -53,6 +53,7 @@ import {
   PLAYER_IDLE_FRAMES,
   PLAYER_IDLE_MS,
   brickTileStyle,
+  crateImage,
   floorTileStyle,
   panelStyle,
   wallTileStyle,
@@ -124,10 +125,14 @@ const EMBERS = [
 ];
 
 // A crate coming apart: four quadrant shards, each flying off along the path
-// its variant dictates. Same bevelled brick colours as the intact tile so the
-// pieces read as bits of the crate rather than generic debris.
+// its variant dictates. Each one carries its own quarter of the crate's art --
+// the same image the intact tile was drawn with, at the same size, offset so
+// the piece shows exactly the corner it broke off from. So the boards, nails
+// and bracket ends stay on the pieces as they tumble away, rather than the
+// crate becoming four anonymous brown squares the instant it is hit.
 function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
   const half = cell / 2;
+  const image = crateImage(cb.x, cb.y);
   return (
     <div
       style={{
@@ -150,12 +155,14 @@ function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
               top: s.qy * half,
               width: half,
               height: half,
-              background: PAL.brickMid,
-              boxShadow: [
-                `inset 0 0 0 1px ${PAL.brickInk}`,
-                `inset 2px 2px 0 ${PAL.brickHi}`,
-                `inset -2px -2px 0 ${PAL.brickLo}`,
-              ].join(", "),
+              backgroundImage: image,
+              // the whole crate, drawn at tile size across a half-tile piece,
+              // then slid so this quadrant is the part on show
+              backgroundSize: `${cell}px ${cell}px`,
+              backgroundPosition: `${-s.qx * half}px ${-s.qy * half}px`,
+              // a dark edge all round, so the freshly split faces read as
+              // broken rather than as a neatly cut tile
+              boxShadow: `inset 0 0 0 1px ${PAL.brickInk}`,
               animation: `crate-${cb.variant} ${CRATE_BREAK_MS}ms steps(6) ${cb.delay}ms forwards`,
               "--sx": `${s.sx}px`,
               "--sy": `${s.sy}px`,
@@ -398,7 +405,7 @@ export default function Bomberman({
               type === "wall"
                 ? wallTileStyle()
                 : type === "brick"
-                  ? brickTileStyle()
+                  ? brickTileStyle(x, y)
                   : floorTileStyle(x, y);
             return (
               <React.Fragment key={key}>

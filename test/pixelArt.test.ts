@@ -3,6 +3,11 @@ import {
   BLAST_ICON_COLORS,
   BLAST_ICON_SPRITE,
   BOMB_COLORS,
+  CRATE_COLORS,
+  CRATE_SPRITES,
+  crateImage,
+  spriteDataUri,
+  spriteRuns,
   BOMB_FUSE_FRAMES,
   BOMB_SPRITE,
   BOOT_COLORS,
@@ -44,6 +49,13 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
   ["BLAST_ICON", BLAST_ICON_SPRITE, BLAST_ICON_COLORS],
   ["BOOT", BOOT_SPRITE, BOOT_COLORS],
   ["HEART", HEART_SPRITE, HEART_COLORS],
+  ...CRATE_SPRITES.map(
+    (rows, i): [string, readonly string[], Record<string, string>] => [
+      `CRATE[${i}]`,
+      rows,
+      CRATE_COLORS,
+    ]
+  ),
   ...frames("PLAYER_IDLE", PLAYER_IDLE_FRAMES, PLAYER_COLORS),
   ...frames("ENEMY_IDLE", ENEMY_IDLE_FRAMES, ENEMY_COLORS),
   ...frames("BOMB_FUSE", BOMB_FUSE_FRAMES, BOMB_COLORS),
@@ -69,5 +81,75 @@ describe("BOOT_SPRITE (kick power-up icon)", () => {
   it("is a 16x16 grid, matching the other power-up icons", () => {
     expect(BOOT_SPRITE).toHaveLength(16);
     expect(BOOT_SPRITE.every((r) => r.length === 16)).toBe(true);
+  });
+});
+
+describe("spriteRuns", () => {
+  it("merges a row of identical pixels into one rect", () => {
+    const runs = spriteRuns(["KKKK"], { K: "#000" });
+    expect(runs).toEqual([{ x: 0, y: 0, width: 4, fill: "#000" }]);
+  });
+
+  it("breaks a run where the colour changes", () => {
+    const runs = spriteRuns(["KKHH"], { K: "#000", H: "#fff" });
+    expect(runs).toEqual([
+      { x: 0, y: 0, width: 2, fill: "#000" },
+      { x: 2, y: 0, width: 2, fill: "#fff" },
+    ]);
+  });
+
+  it("leaves unmapped glyphs as holes rather than painting them", () => {
+    const runs = spriteRuns(["K.K"], { K: "#000" });
+    expect(runs).toEqual([
+      { x: 0, y: 0, width: 1, fill: "#000" },
+      { x: 2, y: 0, width: 1, fill: "#000" },
+    ]);
+  });
+
+  it("keeps rows apart", () => {
+    const runs = spriteRuns(["KK", "KK"], { K: "#000" });
+    expect(runs.map((r) => r.y)).toEqual([0, 1]);
+  });
+});
+
+describe("spriteDataUri", () => {
+  const uri = spriteDataUri(["KH"], { K: "#000000", H: "#ffffff" });
+  const svg = decodeURIComponent(uri.replace(/^url\("data:image\/svg\+xml,/, "").replace(/"\)$/, ""));
+
+  it("is a css url() holding an svg", () => {
+    expect(uri.startsWith('url("data:image/svg+xml,')).toBe(true);
+    expect(svg).toContain("<svg");
+  });
+
+  it("sizes the viewBox to the art, so it stretches to any tile", () => {
+    expect(svg).toContain('viewBox="0 0 2 1"');
+  });
+
+  // Without this the art is resampled into a smear whenever the tile size is
+  // not a whole multiple of the 16px grid -- which, with tile size driven by
+  // the grid the player picked, is most of the time.
+  it("asks for hard edges", () => {
+    expect(svg).toContain('shape-rendering="crispEdges"');
+  });
+
+  it("paints every colour of the art", () => {
+    expect(svg).toContain('fill="#000000"');
+    expect(svg).toContain('fill="#ffffff"');
+  });
+});
+
+describe("crateImage", () => {
+  it("gives neighbouring crates different builds, so a field is not wallpaper", () => {
+    expect(crateImage(0, 0)).not.toBe(crateImage(1, 0));
+  });
+
+  it("is stable for a given tile", () => {
+    expect(crateImage(3, 4)).toBe(crateImage(3, 4));
+  });
+
+  it("handles every tile on any board without falling off the list", () => {
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) expect(crateImage(x, y)).toBeTruthy();
+    }
   });
 });

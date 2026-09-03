@@ -406,18 +406,137 @@ export function wallTileStyle(): CSSProperties {
   };
 }
 
-export function brickTileStyle(): CSSProperties {
+// --- breakable crates -------------------------------------------------------
+// Drawn as pixel art rather than as CSS gradients, like every other object in
+// the game. The gradients they replaced were pinned to fixed pixel sizes (a
+// seam every 9px, a bevel of 3), which only ever lined up on the 60px tile they
+// were drawn for; at the tile sizes a fixed 800x600 screen now asks for, the
+// seams fell wherever they liked and the crates read as a smear of brickwork.
+// This art is authored on the same 16x16 grid as the sprites and stretched to
+// whatever the tile is, so the boards, seams, nails and bracket ends land in
+// the same places at every grid size.
+
+/**
+ * Two builds of the same crate, differing in how the boards are laid out. A
+ * field of crates all with their seams in the same place reads as wallpaper;
+ * alternating two keeps it looking like a stack of separate boxes.
+ */
+export const CRATE_SPRITES = [
+  [
+    "KKKKKKKKKKKKKKKK",
+    "KSSHHHHHHHHHHSSK", // top rail, iron bracket wrapping each corner
+    "KSsMMsMMMMsMMsSK", // nails where the boards meet the rail
+    "KssLLLLLLLLLLssK",
+    "KKKKKKKKKKKKKKKK",
+    "KHMMLKHMMLKHMMLK", // three boards: lit edge, body, shaded edge
+    "KHMMLKHMLLKHMMLK", // grain
+    "KHMMLKHMMLKHMMLK",
+    "KHMLLKHMMLKHMMLK",
+    "KHMMLKHMMLKHMLLK",
+    "KHMMLKHMMLKHMMLK",
+    "KKKKKKKKKKKKKKKK",
+    // The bottom rail gets the body tone where the top rail gets its lit face,
+    // so the crate reads as lit from above rather than as a flat symmetrical
+    // pattern -- the one thing the old gradient tile never had.
+    "KSSMMMMMMMMMMSSK",
+    "KSsMMsMMMMsMMsSK",
+    "KssLLLLLLLLLLssK",
+    "KKKKKKKKKKKKKKKK",
+  ],
+  [
+    "KKKKKKKKKKKKKKKK",
+    "KSSHHHHHHHHHHSSK",
+    "KSsMsMMMMMsMMsSK",
+    "KssLLLLLLLLLLssK",
+    "KKKKKKKKKKKKKKKK",
+    "KHMLKHMMMLKHMMLK", // boards of uneven width, seams off the first build's
+    "KHMLKHMMMLKHMLLK",
+    "KHLLKHMMMLKHMMLK",
+    "KHMLKHMMLLKHMMLK",
+    "KHMLKHMMMLKHMMLK",
+    "KHMLKHLMMLKHMMLK",
+    "KKKKKKKKKKKKKKKK",
+    "KSSMMMMMMMMMMSSK",
+    "KSsMsMMMMMsMMsSK",
+    "KssLLLLLLLLLLssK",
+    "KKKKKKKKKKKKKKKK",
+  ],
+] as const;
+
+export const CRATE_COLORS: Record<string, string> = {
+  K: PAL.brickInk,
+  H: PAL.brickHi,
+  M: PAL.brickMid,
+  L: PAL.brickLo,
+  S: "#a89f8d", // iron bracket, lit face
+  s: "#5d554a", // iron bracket in shadow, and the nail heads
+};
+
+/**
+ * Horizontal runs of one colour, merged so a row of identical pixels costs a
+ * single rect instead of sixteen. Shared by the sprite renderer and the tile
+ * image builder below, which draw the same art through different machinery.
+ */
+export function spriteRuns(
+  rows: readonly string[],
+  palette: Record<string, string>
+): { x: number; y: number; width: number; fill: string }[] {
+  const runs: { x: number; y: number; width: number; fill: string }[] = [];
+  rows.forEach((row, y) => {
+    let x = 0;
+    while (x < row.length) {
+      const ch = row[x];
+      const fill = palette[ch];
+      if (!fill) {
+        x++; // "." and anything unmapped is a transparent hole
+        continue;
+      }
+      let width = 1;
+      while (x + width < row.length && row[x + width] === ch) width++;
+      runs.push({ x, y, width, fill });
+      x += width;
+    }
+  });
+  return runs;
+}
+
+/**
+ * The same art as an SVG data URI, for use as a CSS background.
+ *
+ * A tile is drawn once per cell and there can be a hundred of them on screen,
+ * so they cannot each afford a sprite's worth of DOM: as a background image
+ * this is one paint on one div. `crispEdges` is what keeps it pixel art when
+ * the tile size is not a whole multiple of the 16px grid -- edges stay hard and
+ * land on device pixels instead of being smoothed into mush.
+ */
+export function spriteDataUri(
+  rows: readonly string[],
+  palette: Record<string, string>
+): string {
+  const w = rows[0]?.length ?? 0;
+  const h = rows.length;
+  const rects = spriteRuns(rows, palette)
+    .map((r) => `<path d="M${r.x} ${r.y}h${r.width}v1h-${r.width}z" fill="${r.fill}"/>`)
+    .join("");
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" ` +
+    `shape-rendering="crispEdges">${rects}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+const CRATE_IMAGES = CRATE_SPRITES.map((rows) => spriteDataUri(rows, CRATE_COLORS));
+
+/** Which of the two crate builds stands on a given tile. */
+export function crateImage(x: number, y: number): string {
+  const n = CRATE_IMAGES.length;
+  return CRATE_IMAGES[(((x + 3 * y) % n) + n) % n];
+}
+
+export function brickTileStyle(x: number, y: number): CSSProperties {
   return {
-    background: PAL.brickMid,
-    backgroundImage: [
-      `repeating-linear-gradient(0deg, transparent 0 9px, ${PAL.brickInk} 9px 11px)`,
-      `repeating-linear-gradient(90deg, transparent 0 18px, ${PAL.brickInk} 18px 20px)`,
-    ].join(", "),
-    boxShadow: [
-      `inset 0 0 0 1px ${PAL.brickInk}`,
-      `inset 3px 3px 0 ${PAL.brickHi}`,
-      `inset -3px -3px 0 ${PAL.brickLo}`,
-    ].join(", "),
+    backgroundImage: crateImage(x, y),
+    // stretched to the tile, whatever size the grid makes it
+    backgroundSize: "100% 100%",
   };
 }
 

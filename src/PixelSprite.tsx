@@ -1,4 +1,5 @@
 import React from "react";
+import { spriteRuns } from "./pixelArt";
 
 // Draws a pixel-art sprite as crisp SVG rects.
 //
@@ -75,25 +76,9 @@ export function PixelSprite({
 }) {
   const h = rows.length;
   const w = rows[0]?.length ?? 0;
-  const rects: React.ReactElement[] = [];
-  for (let y = 0; y < h; y++) {
-    const row = rows[y];
-    let x = 0;
-    while (x < w) {
-      const ch = row[x];
-      const fill = palette[ch];
-      if (!fill) {
-        x++;
-        continue;
-      }
-      let run = 1;
-      while (x + run < w && row[x + run] === ch) run++;
-      rects.push(
-        <rect key={`${x}-${y}`} x={x} y={y} width={run} height={1} fill={fill} />
-      );
-      x += run;
-    }
-  }
+  const rects = spriteRuns(rows, palette).map((r) => (
+    <rect key={`${r.x}-${r.y}`} x={r.x} y={r.y} width={r.width} height={1} fill={r.fill} />
+  ));
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
