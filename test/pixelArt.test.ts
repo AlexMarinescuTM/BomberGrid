@@ -146,6 +146,17 @@ describe("spriteDataUri", () => {
     expect(svg).toContain('fill="#000000"');
     expect(svg).toContain('fill="#ffffff"');
   });
+
+  // The art is all hex colours, and a raw "#" in a data URI starts the fragment
+  // -- the browser would take everything from the first colour onwards as an
+  // anchor and paint an empty tile. It fails silently, so it is pinned here on
+  // the encoded string rather than on the decoded one, which cannot see it.
+  it("percent-encodes the payload, so a hex colour cannot cut the URI short", () => {
+    const payload = uri.slice('url("data:image/svg+xml,'.length, -2);
+    expect(payload).not.toContain("#");
+    expect(payload).toContain("%23"); // the colours are in there, encoded
+    expect(payload).not.toContain("<");
+  });
 });
 
 describe("wallImage", () => {

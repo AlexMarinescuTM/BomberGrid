@@ -587,6 +587,60 @@ describe("roaming power-ups", () => {
   });
 });
 
+// The game samples itself on animation frames now (see frameLoop.ts), which
+// means anything that publishes state from a frame is a re-render of the whole
+// board at the monitor's refresh rate unless it is deliberately rationed. The
+// countdown is the one that has to be, so that rationing is pinned down here.
+describe("the power-up countdown", () => {
+  const roamingGrid = () =>
+    testGrid([
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 },
+      { x: 4, y: 1 }, { x: 5, y: 1 },
+    ]);
+
+  it("is republished a few times a second, not once a frame", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS); // a drop lands, so the clock starts running
+    expect(result.current.powerUpDrops).toHaveLength(1);
+
+    const stamps = new Set<number>();
+    for (let i = 0; i < 60; i++) {
+      act(() => vi.advanceTimersByTime(16)); // ~a second, a frame at a time
+      stamps.add(result.current.now);
+    }
+    // Only whole seconds are ever displayed, so a handful of updates a second
+    // is all the countdown can use. One per frame would be ~60 here, and every
+    // one of them re-renders the board.
+    expect(stamps.size).toBeGreaterThan(1); // it does still tick
+    expect(stamps.size).toBeLessThanOrEqual(8);
+  });
+
+  // Expiry is a gameplay event -- an invincibility lapsing decides whether the
+  // next touch kills -- so unlike the display it is judged every frame, and
+  // must not inherit the countdown's slower cadence.
+  it("lapses a collected power-up on the frame it expires, not on that slower clock", () => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS);
+    const drop = result.current.powerUpDrops[0];
+    expect(drop).toBeDefined();
+    for (let i = 0; i < drop.x - 1; i++) pressKeyTap("ArrowRight"); // walk onto it
+    expect(result.current.activePowerUps).toHaveLength(1);
+
+    const { expiresAt } = result.current.activePowerUps[0];
+    advanceGame(expiresAt - Date.now() - 100); // right up to the wire
+    expect(result.current.activePowerUps).toHaveLength(1);
+
+    act(() => vi.advanceTimersByTime(100 + FRAME_MS * 2));
+    expect(result.current.activePowerUps).toHaveLength(0);
+  });
+});
+
 describe("soft-lock rescue", () => {
   it("does nothing while the player still has ammo, bombs ticking, or a pickup waiting", () => {
     const grid = testGrid([{ x: 1, y: 1 }]);
