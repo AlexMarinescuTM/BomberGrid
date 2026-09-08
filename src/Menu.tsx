@@ -6,7 +6,7 @@ import {
   GRID_SIZES,
   GRID_SIZE_IDS,
 } from "./gameSettings";
-import type { DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
+import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
   FOOTER_H,
   FRAME_GAP,
@@ -17,7 +17,7 @@ import {
   UI_LINE_HEIGHT,
 } from "./layout";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
-import { playSfx, startMusic, unlockAudio } from "./sfx";
+import { playSfx, setMusicEnabled, setSoundEnabled, startMusic, unlockAudio } from "./sfx";
 
 function primaryButtonStyle(): CSSProperties {
   return {
@@ -136,11 +136,15 @@ function withClick(fn: () => void): () => void {
 export default function Menu({
   settings,
   onChangeSettings,
+  audioSettings,
+  onChangeAudioSettings,
   onPlay,
   onExit,
 }: {
   settings: GameSettings;
   onChangeSettings: (next: GameSettings) => void;
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
   onPlay: () => void;
   onExit: () => void;
 }) {
@@ -222,6 +226,33 @@ export default function Menu({
               difficulty: cycle<DifficultyId>(DIFFICULTY_IDS, settings.difficulty, dir),
             })
           }
+        />
+
+        {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
+            matter for a two-state toggle, so onCycle ignores it. CyclePicker's
+            own click-sound wrapper fires before this runs, which is why
+            turning MUSIC/SOUND off still gets an audible click but turning
+            SOUND back on doesn't (soundEnabled is still false at that exact
+            moment) -- a minor, harmless asymmetry rather than something worth
+            a bespoke component to avoid. */}
+        <CyclePicker
+          label="MUSIC"
+          value={audioSettings.musicEnabled ? "ON" : "OFF"}
+          onCycle={() => {
+            const next = !audioSettings.musicEnabled;
+            setMusicEnabled(next); // starts or stops the theme immediately
+            onChangeAudioSettings({ ...audioSettings, musicEnabled: next });
+          }}
+        />
+
+        <CyclePicker
+          label="SOUND"
+          value={audioSettings.soundEnabled ? "ON" : "OFF"}
+          onCycle={() => {
+            const next = !audioSettings.soundEnabled;
+            setSoundEnabled(next);
+            onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
+          }}
         />
 
         <button onClick={withClick(onExit)} style={dangerButtonStyle()}>

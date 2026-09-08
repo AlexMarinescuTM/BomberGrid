@@ -1,8 +1,8 @@
 import { useState } from "react";
 import Bomberman from "./bomberman";
 import Menu from "./Menu";
-import { DEFAULT_SETTINGS } from "./gameSettings";
-import type { GameSettings } from "./gameSettings";
+import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "./gameSettings";
+import type { AudioSettings, GameSettings } from "./gameSettings";
 import {
   FRAME_PADDING,
   SCREEN_HEIGHT,
@@ -98,6 +98,7 @@ function ExitScreen({ onBackToMenu }: { onBackToMenu: () => void }) {
 function App() {
   const [screen, setScreen] = useState<Screen>("menu");
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(DEFAULT_AUDIO_SETTINGS);
 
   // One shell around every screen: it owns the letterboxing and the scale that
   // fits the fixed 800x600 game to whatever monitor it's on, so no screen
@@ -112,6 +113,8 @@ function App() {
         <Menu
           settings={settings}
           onChangeSettings={setSettings}
+          audioSettings={audioSettings}
+          onChangeAudioSettings={setAudioSettings}
           onPlay={() => setScreen("playing")}
           onExit={() => setScreen("exited")}
         />

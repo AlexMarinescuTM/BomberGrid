@@ -21,6 +21,11 @@ import themeUrl from "./assets/music/theme.wav";
 // clicked. Without that, the very first click of a session would fire before
 // its own sound had finished decoding and come out silent, which is a bad
 // first impression for something that's supposed to feel satisfying.
+//
+// setSoundEnabled/setMusicEnabled back the menu's two toggles. They're
+// independent of each other (muting one never touches the other) and this is
+// the only place either is enforced -- callers just keep calling playSfx()/
+// startMusic() as normal, and muting is invisible to them.
 // ---------------------------------------------------------------------------
 
 export type SfxKind = "bombBoom" | "bombRumble" | "pickup" | "kick" | "click";
@@ -84,15 +89,27 @@ export function unlockAudio(): void {
 }
 
 /**
- * Fires a clip. A silent no-op if there's no context yet or the clip hasn't
- * finished decoding -- but not if the context is still technically
- * "suspended": resume() is asynchronous and hasn't necessarily settled by the
- * time the very same click's own playSfx() call runs, and starting a buffer
- * source against a context mid-resume queues correctly rather than dropping
- * the sound. Requiring "running" here would make the first click of every
- * session silent for no benefit.
+ * The menu's SOUND toggle. Gates playSfx() only -- the theme has its own
+ * separate MUSIC toggle (setMusicEnabled) -- so muting one never touches the
+ * other. Defaults to on: silence is an opt-out, not the initial state.
+ */
+let soundEnabled = true;
+
+export function setSoundEnabled(enabled: boolean): void {
+  soundEnabled = enabled;
+}
+
+/**
+ * Fires a clip. A silent no-op if sound is muted, there's no context yet, or
+ * the clip hasn't finished decoding -- but not if the context is still
+ * technically "suspended": resume() is asynchronous and hasn't necessarily
+ * settled by the time the very same click's own playSfx() call runs, and
+ * starting a buffer source against a context mid-resume queues correctly
+ * rather than dropping the sound. Requiring "running" here would make the
+ * first click of every session silent for no benefit.
  */
 export function playSfx(kind: SfxKind): void {
+  if (!soundEnabled) return;
   if (!ctx) return;
   const buffer = buffers.get(kind);
   if (!buffer) return;
@@ -114,6 +131,8 @@ const MUSIC_VOLUME = 0.35;
 let musicLoading: Promise<AudioBuffer> | null = null;
 let musicSource: AudioBufferSourceNode | null = null;
 let musicGain: GainNode | null = null;
+/** The menu's MUSIC toggle. Defaults to on, mirroring soundEnabled above. */
+let musicEnabled = true;
 
 function decodeMusic(context: AudioContext): Promise<AudioBuffer> {
   if (!musicLoading) {
@@ -128,15 +147,25 @@ function decodeMusic(context: AudioContext): Promise<AudioBuffer> {
  * Starts the theme looping, if it isn't already. Safe to call repeatedly --
  * every menu button does, since any of them might be the click that first
  * unlocks audio -- only the first call that actually lands starts anything.
+ * A no-op while musicEnabled is false, so an incidental call from some other
+ * button can never override an explicit "off" choice.
  */
 export function startMusic(): void {
+  if (!musicEnabled) return;
   const context = ensureContext();
   if (!context) return;
   if (context.state === "suspended") void context.resume();
   if (musicSource) return; // already playing
 
   decodeMusic(context).then((buffer) => {
-    if (musicSource) return; // a concurrent call already started it while this one was decoding
+    // Re-checked here, not just at the top of startMusic(): musicEnabled can
+    // have flipped to false while this was decoding (setMusicEnabled(false)
+    // calls stopMusic() synchronously, but if the very first start of the
+    // session hadn't actually created a node yet, that stop() has nothing to
+    // stop -- without this check the theme would start playing anyway the
+    // moment decoding finished, silently overriding the very toggle meant to
+    // prevent it).
+    if (musicSource || !musicEnabled) return;
     musicGain = context.createGain();
     musicGain.gain.value = MUSIC_VOLUME;
     musicGain.connect(context.destination);
@@ -148,13 +177,20 @@ export function startMusic(): void {
   });
 }
 
-/** Stops the theme. Exposed for symmetry (a future mute toggle, tests) -- nothing calls it yet. */
+/** Stops the theme outright. */
 export function stopMusic(): void {
   musicSource?.stop();
   musicSource?.disconnect();
   musicSource = null;
   musicGain?.disconnect();
   musicGain = null;
+}
+
+/** The menu's MUSIC toggle: flips the flag startMusic() checks, and acts immediately either way. */
+export function setMusicEnabled(enabled: boolean): void {
+  musicEnabled = enabled;
+  if (enabled) startMusic();
+  else stopMusic();
 }
 
 // Kicked off the moment this module loads rather than waiting for a gesture:

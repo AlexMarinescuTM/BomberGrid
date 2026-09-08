@@ -51,3 +51,20 @@ export const DEFAULT_SETTINGS: GameSettings = {
   gridSize: "medium",
   difficulty: "normal",
 };
+
+/**
+ * Audio preferences -- separate from GameSettings because nothing about them
+ * is a round setting: they can change mid-game, useBombermanGame has no need
+ * to know about them (muting happens inside sfx.ts itself), and folding them
+ * in would force every GameSettings-shaped value in the codebase to carry two
+ * fields that are only ever read by the menu.
+ */
+export type AudioSettings = {
+  musicEnabled: boolean;
+  soundEnabled: boolean;
+};
+
+export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
+  musicEnabled: true,
+  soundEnabled: true,
+};

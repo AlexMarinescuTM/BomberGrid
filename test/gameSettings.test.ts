@@ -4,6 +4,7 @@ import {
   ROWS,
 } from "../src/bomberman.types";
 import {
+  DEFAULT_AUDIO_SETTINGS,
   DEFAULT_SETTINGS,
   DIFFICULTIES,
   DIFFICULTY_IDS,
@@ -91,5 +92,11 @@ describe("DEFAULT_SETTINGS", () => {
   it("points at ids that actually exist in both tables", () => {
     expect(GRID_SIZES[DEFAULT_SETTINGS.gridSize]).toBeDefined();
     expect(DIFFICULTIES[DEFAULT_SETTINGS.difficulty]).toBeDefined();
+  });
+});
+
+describe("DEFAULT_AUDIO_SETTINGS", () => {
+  it("starts with both music and sound on -- silence is an opt-out, not the default", () => {
+    expect(DEFAULT_AUDIO_SETTINGS).toEqual({ musicEnabled: true, soundEnabled: true });
   });
 });
