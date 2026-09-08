@@ -32,6 +32,7 @@ import type { CrateBreak } from "./crateBreaks";
 import { chooseEnemyMove, recoilFromTile } from "./enemyAI";
 import type { Dir } from "./enemyAI";
 import { BOMB_KICK_MS, advanceKickedBombs, kickBombAt } from "./bombKick";
+import { playSfx } from "./sfx";
 import { clearCrates, computeBlast } from "./blast";
 import { isCaught, isTileWalkable, tweenPos } from "./collision";
 import {
@@ -166,6 +167,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       if (kicked) {
         bombsRef.current = kicked; // published synchronously: the kick tick reads this
         setBombs(kicked);
+        playSfx("kick");
       }
       return;
     }
@@ -309,7 +311,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // Footprint first, as a pure computation off the live grid -- see blast.ts
     // for why this must not happen inside a state updater. The pierce power-up
     // widens the blast and lets each arm break a second crate.
-    const shape = blastShapeFor(hasPowerUp(activePowerUpsRef.current, "pierce"));
+    const pierced = hasPowerUp(activePowerUpsRef.current, "pierce");
+    const shape = blastShapeFor(pierced);
     const { cells, destroyed } = computeBlast(
       gridRef.current,
       bx,
@@ -317,6 +320,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       shape.range,
       shape.crates
     );
+    // The bigger sound for the bigger blast -- earned because the blast really
+    // is wider, not just because the power-up happens to be active.
+    playSfx(pierced ? "bombRumble" : "bombBoom");
 
     if (destroyed.length > 0) {
       // Keep the ref in step synchronously so a second bomb detonating in this
@@ -718,6 +724,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     if (status !== "playing") return;
     const hit = powerUpDrops.find((d) => d.x === player.x && d.y === player.y);
     if (!hit) return;
+    playSfx("pickup");
     setActivePowerUps((active) => applyPowerUp(active, hit.kind, Date.now()));
     // published synchronously, like every other write to this ref: the roaming
     // power-up timer rebuilds the list from it, so leaving it stale until the

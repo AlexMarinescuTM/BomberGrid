@@ -11,6 +11,7 @@ import {
 } from "./layout";
 import GameShell from "./GameShell";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { unlockAudio } from "./sfx";
 
 type Screen = "menu" | "playing" | "exited";
 
@@ -112,7 +113,12 @@ function App() {
         <Menu
           settings={settings}
           onChangeSettings={setSettings}
-          onPlay={() => setScreen("playing")}
+          onPlay={() => {
+            // A real click, so it's the one guaranteed place a browser will
+            // actually let an AudioContext start running.
+            unlockAudio();
+            setScreen("playing");
+          }}
           onExit={() => setScreen("exited")}
         />
       )}

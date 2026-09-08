@@ -1,0 +1,23 @@
+import { describe, expect, it } from "vitest";
+import { playSfx, unlockAudio } from "../src/sfx";
+
+// jsdom has no Web Audio API at all (confirmed: window.AudioContext is
+// undefined here), which stands in for the real case of a browser declining
+// to give one out. Everything in sfx.ts has to survive that silently, since
+// callers -- bomb detonation, a pickup, a kick -- must never let "is sound
+// available" leak into their own logic.
+describe("sfx without a Web Audio API", () => {
+  it("does not throw when unlocking", () => {
+    expect(() => unlockAudio()).not.toThrow();
+  });
+
+  it("does not throw playing any clip, unlocked or not", () => {
+    expect(() => playSfx("bombBoom")).not.toThrow();
+    expect(() => playSfx("bombRumble")).not.toThrow();
+    expect(() => playSfx("pickup")).not.toThrow();
+    expect(() => playSfx("kick")).not.toThrow();
+
+    unlockAudio();
+    expect(() => playSfx("bombBoom")).not.toThrow();
+  });
+});
