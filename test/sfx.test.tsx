@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { playSfx, unlockAudio } from "../src/sfx";
+import { playSfx, startMusic, stopMusic, unlockAudio } from "../src/sfx";
 
 // jsdom has no Web Audio API at all (confirmed: window.AudioContext is
 // undefined here), which stands in for the real case of a browser declining
@@ -16,8 +16,16 @@ describe("sfx without a Web Audio API", () => {
     expect(() => playSfx("bombRumble")).not.toThrow();
     expect(() => playSfx("pickup")).not.toThrow();
     expect(() => playSfx("kick")).not.toThrow();
+    expect(() => playSfx("click")).not.toThrow();
 
     unlockAudio();
     expect(() => playSfx("bombBoom")).not.toThrow();
+  });
+
+  it("does not throw starting or stopping the theme, called any number of times", () => {
+    expect(() => startMusic()).not.toThrow();
+    expect(() => startMusic()).not.toThrow(); // every menu button calls this; must be idempotent
+    expect(() => stopMusic()).not.toThrow();
+    expect(() => stopMusic()).not.toThrow(); // stopping twice must not throw either
   });
 });

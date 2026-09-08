@@ -17,6 +17,7 @@ import {
   UI_LINE_HEIGHT,
 } from "./layout";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { playSfx, startMusic, unlockAudio } from "./sfx";
 
 function primaryButtonStyle(): CSSProperties {
   return {
@@ -75,7 +76,7 @@ function CyclePicker({
       <span style={{ fontSize: 9, color: PAL.uiDim, letterSpacing: 1 }}>{label}</span>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button
-          onClick={() => onCycle(-1)}
+          onClick={withClick(() => onCycle(-1))}
           aria-label={`previous ${label.toLowerCase()}`}
           style={arrowButtonStyle()}
         >
@@ -85,7 +86,7 @@ function CyclePicker({
           {value}
         </span>
         <button
-          onClick={() => onCycle(1)}
+          onClick={withClick(() => onCycle(1))}
           aria-label={`next ${label.toLowerCase()}`}
           style={arrowButtonStyle()}
         >
@@ -115,6 +116,21 @@ function arrowButtonStyle(): CSSProperties {
 function cycle<T extends string>(ids: readonly T[], current: T, dir: -1 | 1): T {
   const i = ids.indexOf(current);
   return ids[(i + dir + ids.length) % ids.length];
+}
+
+/**
+ * Wraps a button's own handler with the audio bookkeeping every menu button
+ * needs: unlock (a click is a real user gesture, and any button here might be
+ * the first one a player ever presses), the theme starting if it hasn't
+ * already, and the click itself.
+ */
+function withClick(fn: () => void): () => void {
+  return () => {
+    unlockAudio();
+    startMusic();
+    playSfx("click");
+    fn();
+  };
 }
 
 export default function Menu({
@@ -182,7 +198,7 @@ export default function Menu({
           maxWidth: 420,
         }}
       >
-        <button onClick={onPlay} style={primaryButtonStyle()}>
+        <button onClick={withClick(onPlay)} style={primaryButtonStyle()}>
           PLAY
         </button>
 
@@ -208,7 +224,7 @@ export default function Menu({
           }
         />
 
-        <button onClick={onExit} style={dangerButtonStyle()}>
+        <button onClick={withClick(onExit)} style={dangerButtonStyle()}>
           EXIT
         </button>
       </div>
