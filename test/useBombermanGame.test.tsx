@@ -250,6 +250,141 @@ describe("bomb -> fuse -> detonation", () => {
   });
 });
 
+describe("pause", () => {
+  it("blocks movement and bomb placement while paused", () => {
+    const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() => useBombermanGame());
+    act(() => result.current.setPaused(true));
+
+    pressKeyTap("ArrowRight");
+    expect(result.current.player).toEqual({ x: 1, y: 1 }); // never moved
+
+    pressSpace();
+    expect(result.current.bombs).toHaveLength(0); // never placed
+    expect(result.current.bombsAvailable).toBe(MAX_BOMBS);
+  });
+
+  it("resumes movement and bombing once unpaused", () => {
+    const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() => useBombermanGame());
+    act(() => result.current.setPaused(true));
+    act(() => result.current.setPaused(false));
+
+    pressKeyTap("ArrowRight");
+    expect(result.current.player).toEqual({ x: 2, y: 1 });
+  });
+
+  // This is the core correctness property: pausing must never let real time
+  // spent behind the confirm dialog count against a bomb's fuse, an enemy's
+  // move clock, or a power-up's remaining duration -- see setPaused's own
+  // comment in useBombermanGame.ts for why that would otherwise happen.
+  describe("does not let paused time count against deadlines", () => {
+    it("a bomb's remaining fuse survives a pause of any length unchanged", () => {
+      const grid = testGrid([{ x: 1, y: 1 }]);
+      vi.mocked(makeGrid).mockReturnValue(grid);
+      vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+      const { result } = renderHook(() => useBombermanGame());
+      pressSpace();
+      advanceGame(BOMB_FUSE_MS - 200); // 200ms of fuse left, still ticking
+      expect(result.current.bombs).toHaveLength(1);
+
+      act(() => result.current.setPaused(true));
+      act(() => vi.advanceTimersByTime(10_000)); // a long pause -- the dialog just sits there
+      expect(result.current.bombs).toHaveLength(1); // did not explode while frozen
+
+      act(() => result.current.setPaused(false));
+      act(() => vi.advanceTimersByTime(100)); // still short of the 200ms that were left
+      expect(result.current.bombs).toHaveLength(1);
+
+      advanceGame(150); // the rest of that 200ms, and then some
+      expect(result.current.bombs).toHaveLength(0); // now it goes off, on schedule
+    });
+
+    it("an enemy takes its next step exactly enemyMoveMs after resuming, not immediately", () => {
+      const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
+      vi.mocked(makeGrid).mockReturnValue(grid);
+      vi.mocked(makeEnemies).mockReturnValue(
+        testEnemies([{ x: 3, y: 1, fromX: 3, fromY: 1 }])
+      );
+
+      const { result } = renderHook(() => useBombermanGame());
+      const start = { x: result.current.enemies[0].x, y: result.current.enemies[0].y };
+
+      act(() => result.current.setPaused(true));
+      act(() => vi.advanceTimersByTime(DIFFICULTIES.normal.enemyMoveMs * 5)); // several ticks' worth, paused
+      expect(result.current.enemies[0]).toMatchObject(start); // hasn't budged
+
+      act(() => result.current.setPaused(false));
+      act(() => vi.advanceTimersByTime(DIFFICULTIES.normal.enemyMoveMs - 50));
+      expect(result.current.enemies[0]).toMatchObject(start); // not yet -- a fresh full interval is owed
+
+      advanceGame(60);
+      const moved = result.current.enemies[0];
+      expect(moved.x === start.x && moved.y === start.y).toBe(false);
+    });
+
+    it("an active power-up's remaining time survives a pause unchanged", () => {
+      const grid = testGrid([
+        { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 },
+        { x: 4, y: 1 }, { x: 5, y: 1 },
+      ]);
+      vi.mocked(makeGrid).mockReturnValue(grid);
+      vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+      const { result } = renderHook(() => useBombermanGame());
+      advanceGame(ROAMING_POWERUP_MS); // a roaming drop lands
+      const drop = result.current.powerUpDrops[0];
+      for (let i = 0; i < drop.x - 1; i++) pressKeyTap("ArrowRight"); // walk onto it
+      expect(result.current.activePowerUps).toHaveLength(1);
+      const remaining = result.current.activePowerUps[0].expiresAt - Date.now();
+
+      act(() => result.current.setPaused(true));
+      act(() => vi.advanceTimersByTime(20_000)); // long enough to have expired it, if this were a bug
+      expect(result.current.activePowerUps).toHaveLength(1); // still in hand
+
+      act(() => result.current.setPaused(false));
+      // right up to (but not past) the time that was actually left when paused
+      act(() => vi.advanceTimersByTime(Math.max(remaining - 200, 0)));
+      expect(result.current.activePowerUps).toHaveLength(1);
+
+      act(() => vi.advanceTimersByTime(250 + FRAME_MS));
+      expect(result.current.activePowerUps).toHaveLength(0); // and now it's gone, on schedule
+    });
+  });
+
+  it("under StrictMode, resuming shifts every deadline exactly once, not twice", () => {
+    // setPaused is called from a plain event handler, not a state updater, but
+    // this pins the same guarantee the rest of the hook relies on: it must not
+    // shift timestamps twice and effectively grant a bomb double the fuse it
+    // actually had left.
+    const grid = testGrid([{ x: 1, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+
+    const { result } = renderHook(() => useBombermanGame(), {
+      wrapper: ({ children }) => <StrictMode>{children}</StrictMode>,
+    });
+    pressSpace();
+    advanceGame(BOMB_FUSE_MS - 200);
+
+    act(() => result.current.setPaused(true));
+    act(() => vi.advanceTimersByTime(5000));
+    act(() => result.current.setPaused(false));
+
+    // if the shift were double-applied, the bomb would now have ~5200ms of
+    // slack instead of 200ms, and this would still show it present
+    advanceGame(400);
+    expect(result.current.bombs).toHaveLength(0);
+  });
+});
+
 describe("restart", () => {
   it("a fuse tick landing mid-restart cannot detonate against the fresh board", () => {
     // The board the stale bomb belongs to has a crate; the fresh one has none.

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import "@fontsource/press-start-2p";
 import {
   BOMB_FUSE_MS,
@@ -67,6 +67,43 @@ import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
 
 // Hard-banded fireball -- concentric rings with no soft falloff anywhere.
 const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
+
+// The two overlay button looks -- gold for the affirmative action (PLAY AGAIN,
+// YES), neutral panel for the way back (MAIN MENU, NO). Shared by both the
+// game-over overlay and the quit-confirm one below.
+function overlayButtonStyle(kind: "primary" | "secondary"): React.CSSProperties {
+  const base: React.CSSProperties = {
+    padding: "12px 20px",
+    fontSize: 10,
+    letterSpacing: 1,
+    border: "none",
+    borderRadius: 0,
+    cursor: "pointer",
+    fontFamily: "inherit",
+  };
+  if (kind === "primary") {
+    return {
+      ...base,
+      background: PAL.gold,
+      color: PAL.ink,
+      boxShadow: [
+        `inset 0 0 0 1px ${PAL.ink}`,
+        `inset 3px 3px 0 #ffe98a`,
+        `inset -3px -3px 0 #b8860b`,
+      ].join(", "),
+    };
+  }
+  return {
+    ...base,
+    background: PAL.panel,
+    color: PAL.ui,
+    boxShadow: [
+      `inset 0 0 0 1px ${PAL.ink}`,
+      `inset 3px 3px 0 ${PAL.panelHi}`,
+      `inset -3px -3px 0 ${PAL.panelLo}`,
+    ].join(", "),
+  };
+}
 
 const POWERUP_ART: Record<
   PowerUpKind,
@@ -235,6 +272,7 @@ export default function Bomberman({
     roundKey,
     restart,
     enemyMoveMs,
+    setPaused,
   } = useBombermanGame(settings);
 
   // The grid's own shape drives layout rather than the fixed COLS/ROWS
@@ -247,6 +285,31 @@ export default function Bomberman({
   const spriteInset = (cell - spritePx) / 2;
 
   const isInvincible = activePowerUps.some((a) => a.kind === "invincible");
+
+  // --- quit confirmation: Escape opens it (and pauses the game behind it),
+  // Escape again or NO cancels, YES or Enter leaves for the menu. A listener
+  // of its own rather than folded into useBombermanGame's -- this is UI
+  // navigation, not gameplay, and needs onBackToMenu, which the hook doesn't
+  // have.
+  const [confirmQuit, setConfirmQuit] = useState(false);
+  useEffect(() => {
+    if (status !== "playing") return; // the win/lose overlay has its own navigation already
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        const next = !confirmQuit;
+        setPaused(next);
+        setConfirmQuit(next);
+        return;
+      }
+      if (e.key === "Enter" && confirmQuit) {
+        e.preventDefault();
+        onBackToMenu();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [status, confirmQuit, setPaused, onBackToMenu]);
 
   const explodedMap = new Map<string, ExplosionCell>();
   explosions.forEach((e) =>
@@ -669,7 +732,7 @@ export default function Bomberman({
           textAlign: "center",
         }}
       >
-        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB
+        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; ESC - QUIT
         <br />
         BLAST THE BRICKS &nbsp;&nbsp; CLEAR THE GRID
       </div>
@@ -716,47 +779,72 @@ export default function Bomberman({
               {status === "won" ? "GRID CLEARED" : "GAME OVER"}
             </div>
             <div style={{ display: "flex", gap: 12 }}>
-              <button
-                onClick={restart}
-                style={{
-                  padding: "12px 20px",
-                  fontSize: 10,
-                  letterSpacing: 1,
-                  background: PAL.gold,
-                  color: PAL.ink,
-                  border: "none",
-                  borderRadius: 0,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  boxShadow: [
-                    `inset 0 0 0 1px ${PAL.ink}`,
-                    `inset 3px 3px 0 #ffe98a`,
-                    `inset -3px -3px 0 #b8860b`,
-                  ].join(", "),
-                }}
-              >
+              <button onClick={restart} style={overlayButtonStyle("primary")}>
                 PLAY AGAIN
               </button>
-              <button
-                onClick={onBackToMenu}
-                style={{
-                  padding: "12px 20px",
-                  fontSize: 10,
-                  letterSpacing: 1,
-                  background: PAL.panel,
-                  color: PAL.ui,
-                  border: "none",
-                  borderRadius: 0,
-                  cursor: "pointer",
-                  fontFamily: "inherit",
-                  boxShadow: [
-                    `inset 0 0 0 1px ${PAL.ink}`,
-                    `inset 3px 3px 0 ${PAL.panelHi}`,
-                    `inset -3px -3px 0 ${PAL.panelLo}`,
-                  ].join(", "),
-                }}
-              >
+              <button onClick={onBackToMenu} style={overlayButtonStyle("secondary")}>
                 MAIN MENU
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmQuit && (
+        // Same fixed-to-the-screen treatment as the game-over overlay above,
+        // and on top of it (it can only ever show while status === "playing",
+        // so the two never actually overlap) -- fully hiding the board also
+        // means nobody notices that the frozen bombs/enemies underneath are
+        // paused via state, not via their own CSS animations.
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(10,10,18,0.86)",
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 22,
+            zIndex: 11,
+            fontFamily: PIXEL_FONT,
+            lineHeight: UI_LINE_HEIGHT,
+          }}
+        >
+          <div
+            style={{
+              ...panelStyle(),
+              padding: "26px 34px",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 22,
+            }}
+          >
+            <div
+              style={{
+                fontSize: 14,
+                lineHeight: 1.6,
+                letterSpacing: 1,
+                textAlign: "center",
+                color: PAL.gold,
+                textShadow: `3px 3px 0 ${PAL.ink}`,
+              }}
+            >
+              QUIT TO MENU?
+            </div>
+            <div style={{ display: "flex", gap: 12 }}>
+              <button onClick={onBackToMenu} style={overlayButtonStyle("primary")}>
+                YES
+              </button>
+              <button
+                onClick={() => {
+                  setPaused(false);
+                  setConfirmQuit(false);
+                }}
+                style={overlayButtonStyle("secondary")}
+              >
+                NO
               </button>
             </div>
           </div>

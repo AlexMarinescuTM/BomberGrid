@@ -108,6 +108,12 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // bumped once per round, so a restart remounts the entities instead of letting
   // them slide across the board from where the previous round left them
   const [roundKey, setRoundKey] = useState(0);
+  // While paused, no gameplay state advances: the keyboard is ignored below,
+  // and every timed loop is disabled by the `paused` checks further down.
+  const [paused, setPausedState] = useState(false);
+  const pausedRef = useRef(false);
+  pausedRef.current = paused;
+  const pauseStartedAtRef = useRef<number | null>(null);
   const idCounter = useRef(0);
   const gridRef = useRef(grid);
   gridRef.current = grid;
@@ -153,6 +159,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
   const stepPlayer = useCallback((dir: { dx: number; dy: number }) => {
     if (statusRef.current !== "playing") return;
+    if (pausedRef.current) return; // frozen behind the quit-confirm overlay
     if (playerDeathRef.current) return; // frozen while the death animation plays
     const p = playerRef.current;
     const nx = p.x + dir.dx;
@@ -204,10 +211,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     if (!dir || now < repeatDueRef.current) return;
     repeatDueRef.current = now + PLAYER_MOVE_MS;
     stepPlayer(dir);
-  }, status === "playing");
+  }, status === "playing" && !paused);
 
   const placeBomb = useCallback(() => {
     if (statusRef.current !== "playing") return;
+    if (pausedRef.current) return; // frozen behind the quit-confirm overlay
     if (playerDeathRef.current) return; // no bombing from beyond the grave
     if (bombsAvailableRef.current <= 0) return;
     const p = playerRef.current;
@@ -588,7 +596,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     bombsRef.current = bombsRef.current.filter((b) => !readyIds.has(b.id));
     setBombs((bs) => bs.filter((b) => !readyIds.has(b.id)));
     ready.forEach((b) => detonate(b.x, b.y));
-  }, bombs.length > 0);
+  }, bombs.length > 0 && !paused);
 
   // --- kicked bombs: slide a tile at a time until something stops them ---
   // Runs off bombsRef rather than state so a kick landing between renders is
@@ -618,7 +626,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       setBombs(next);
     },
     BOMB_KICK_MS,
-    bombs.length > 0
+    bombs.length > 0 && !paused
   );
 
   // --- enemy AI: momentum patrol that hunts a quarter of the time ---
@@ -672,7 +680,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       setEnemies(nextEnemies);
     },
     difficulty.enemyMoveMs,
-    status === "playing"
+    status === "playing" && !paused
   );
 
   // --- contact check: enemy catches player ---
@@ -707,7 +715,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         break;
       }
     }
-  }, status === "playing");
+  }, status === "playing" && !paused);
 
   // --- collision check: player picks up a bomb pickup ---
   useEffect(() => {
@@ -786,7 +794,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       setPowerUpDrops(next);
     },
     ROAMING_POWERUP_MS,
-    status === "playing",
+    status === "playing" && !paused,
     // a restart begins the cadence again from zero rather than inheriting
     // however far through the previous round's cycle we happened to be
     roundKey
@@ -813,7 +821,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       clockPublishedRef.current = stamp;
       setNow(stamp);
     }
-  }, hasTimers);
+  }, hasTimers && !paused);
 
   // --- soft-lock rescue ---
   // A blast that breaks no crate yields no pickup, so it is possible to spend
@@ -915,7 +923,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         }
       }
     },
-    playerDeath !== null || hasDyingEnemy
+    (playerDeath !== null || hasDyingEnemy) && !paused
   );
 
   const restart = useCallback(() => {
@@ -967,6 +975,71 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     setStatus("playing");
   }, [gridConfig, difficulty]);
 
+  // Pauses or resumes the whole simulation -- for a "quit?" confirmation, or
+  // any other UI that needs the board to hold perfectly still while it's up.
+  //
+  // Every timed loop above is gated on `!paused`, so nothing advances while
+  // paused. But wall-clock time keeps passing regardless, and every deadline
+  // in this hook (a bomb's fuse, a power-up's expiry, an enemy's last-step
+  // timestamp) is an *absolute* Date.now()-based instant, not a countdown --
+  // so without correction, resuming after any pause would find every fuse
+  // and timer already however-many-seconds overdue, and everything would fire
+  // in one burst the instant play resumes. Instead, every stored deadline is
+  // shifted forward by exactly how long the pause lasted, so "400ms were left
+  // on this fuse" stays true across a pause of any length in either direction.
+  //
+  // Computed here rather than inside a setState updater, for the same reason
+  // detonate() and the enemy AI tick are: updaters must be pure and StrictMode
+  // double-invokes them, which would double-apply the shift.
+  const setPaused = useCallback((next: boolean) => {
+    if (pausedRef.current === next) return;
+    pausedRef.current = next;
+
+    if (next) {
+      pauseStartedAtRef.current = Date.now();
+    } else if (pauseStartedAtRef.current !== null) {
+      const shift = Date.now() - pauseStartedAtRef.current;
+      pauseStartedAtRef.current = null;
+
+      const shiftedBombs = bombsRef.current.map((b) => ({ ...b, placedAt: b.placedAt + shift }));
+      bombsRef.current = shiftedBombs;
+      setBombs(shiftedBombs);
+
+      const shiftedEnemies = enemiesRef.current.map((e) => ({
+        ...e,
+        movedAt: e.movedAt + shift,
+        dyingSince: e.dyingSince === null ? null : e.dyingSince + shift,
+      }));
+      enemiesRef.current = shiftedEnemies;
+      setEnemies(shiftedEnemies);
+
+      const shiftedActive = activePowerUpsRef.current.map((a) => ({
+        ...a,
+        expiresAt: a.expiresAt + shift,
+      }));
+      activePowerUpsRef.current = shiftedActive;
+      setActivePowerUps(shiftedActive);
+
+      const shiftedDrops = powerUpDropsRef.current.map((d) => ({
+        ...d,
+        expiresAt: d.expiresAt + shift,
+      }));
+      powerUpDropsRef.current = shiftedDrops;
+      setPowerUpDrops(shiftedDrops);
+
+      if (playerDeathRef.current) {
+        const shiftedDeath = { ...playerDeathRef.current, startedAt: playerDeathRef.current.startedAt + shift };
+        playerDeathRef.current = shiftedDeath;
+        setPlayerDeath(shiftedDeath);
+      }
+
+      if (playerMovedAtRef.current !== 0) playerMovedAtRef.current += shift;
+      setNow(Date.now()); // refresh the header countdown immediately rather than on its next rationed tick
+    }
+
+    setPausedState(next);
+  }, []);
+
   return {
     grid,
     player,
@@ -988,6 +1061,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     respawnKey,
     roundKey,
     restart,
+    paused,
+    setPaused,
     // exposed so the render matches its CSS transition duration to the actual
     // move cadence -- otherwise a non-normal difficulty would visually glide
     // enemies at the wrong speed relative to how often they really step
