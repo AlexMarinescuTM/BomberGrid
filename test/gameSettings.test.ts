@@ -44,11 +44,21 @@ describe("DIFFICULTIES", () => {
     expect(Object.keys(DIFFICULTIES).sort()).toEqual([...DIFFICULTY_IDS].sort());
   });
 
-  it("normal reproduces the game's original fixed balance exactly", () => {
+  it("normal keeps the original balance apart from the deliberate speed change", () => {
     expect(DIFFICULTIES.normal.enemyCount).toBe(3);
-    expect(DIFFICULTIES.normal.enemyMoveMs).toBe(500);
     expect(DIFFICULTIES.normal.chaseChance).toBeCloseTo(0.25, 9);
     expect(DIFFICULTIES.normal.lives).toBe(3);
+    // The one intentional divergence: enemies were slowed on easy and normal
+    // because at the original 500ms they could step back out of a blast they
+    // were standing in. Hard is untouched.
+    expect(DIFFICULTIES.normal.enemyMoveMs).toBeGreaterThan(500);
+    expect(DIFFICULTIES.hard.enemyMoveMs).toBe(380);
+  });
+
+  it("slowed easy and normal, and left hard alone", () => {
+    expect(DIFFICULTIES.easy.enemyMoveMs).toBeGreaterThan(600); // was 600
+    expect(DIFFICULTIES.normal.enemyMoveMs).toBeGreaterThan(500); // was 500
+    expect(DIFFICULTIES.hard.enemyMoveMs).toBe(380); // unchanged, on purpose
   });
 
   it("hard is strictly more dangerous than easy on every axis", () => {
@@ -82,6 +92,22 @@ describe("DIFFICULTIES", () => {
       expect(DIFFICULTIES[id].enemyCount).toBeLessThanOrEqual(4);
     }
   });
+
+  // This is the one axis that deliberately runs the other way: the harder the
+  // difficulty, the *more* often a heart drops, compensating for starting with
+  // fewer lives and losing them faster.
+  it("heart drop chance rises with difficulty, unlike everything else", () => {
+    expect(DIFFICULTIES.easy.heartDropChance).toBeCloseTo(0.25, 9);
+    expect(DIFFICULTIES.normal.heartDropChance).toBeCloseTo(0.5, 9);
+    expect(DIFFICULTIES.hard.heartDropChance).toBeCloseTo(0.75, 9);
+  });
+
+  it("every heart drop chance stays a valid probability", () => {
+    for (const id of DIFFICULTY_IDS) {
+      expect(DIFFICULTIES[id].heartDropChance).toBeGreaterThan(0);
+      expect(DIFFICULTIES[id].heartDropChance).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 describe("DEFAULT_SETTINGS", () => {
@@ -96,7 +122,7 @@ describe("DEFAULT_SETTINGS", () => {
 });
 
 describe("DEFAULT_AUDIO_SETTINGS", () => {
-  it("starts with both music and sound on -- silence is an opt-out, not the default", () => {
-    expect(DEFAULT_AUDIO_SETTINGS).toEqual({ musicEnabled: true, soundEnabled: true });
+  it("starts with sound on -- silence is an opt-out, not the default", () => {
+    expect(DEFAULT_AUDIO_SETTINGS).toEqual({ soundEnabled: true });
   });
 });

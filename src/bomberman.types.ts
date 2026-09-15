@@ -16,7 +16,13 @@ export const BLAST_CRATES = 1;
 export const PIERCE_BLAST_RANGE = 2;
 export const PIERCE_BLAST_CRATES = 2;
 /** Hard cap on bombs the player can carry -- fixed for the whole run, never raised by pickups. */
-export const MAX_BOMBS = 3;
+export const MAX_BOMBS = 5;
+/**
+ * Ceiling a heart pickup can top the player back up to, and equally the number
+ * of hearts the HUD draws. Note that easy *starts* above this (4 lives), so a
+ * heart cannot appear there until the player has actually dropped below three.
+ */
+export const MAX_LIVES = 3;
 /**
  * Odds a destroyed crate leaves *anything* behind. This is the rate for the
  * whole set of drops, not per item: bomb ammo and every power-up share this one
@@ -29,6 +35,15 @@ export const CRATE_BOMB_SHARE = 0.5;
 export const BOMB_PICKUP_CHANCE = CRATE_DROP_CHANCE * CRATE_BOMB_SHARE;
 /** How long a death animation plays before the player respawns / an enemy vanishes. */
 export const DEATH_ANIM_MS = 2000;
+/**
+ * Grace period after respawning, during which nothing can kill the player.
+ *
+ * Spawn is a fixed corner, so an enemy that wandered over to it is still
+ * standing there when the player reappears -- without this, the respawn frame
+ * and the next contact check could take a second life before the player has
+ * had a chance to move at all.
+ */
+export const RESPAWN_INVULN_MS = 3000;
 /** How long the player must be truly stuck (no bombs, none ticking, nothing to collect) before a free bomb is granted. */
 export const SOFTLOCK_RESCUE_MS = 3000;
 /** How long the "here's a free bomb" toast stays up. */

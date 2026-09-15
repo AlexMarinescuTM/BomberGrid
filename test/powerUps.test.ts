@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BLAST_CRATES,
   BLAST_RANGE,
+  MAX_LIVES,
   PIERCE_BLAST_CRATES,
   PIERCE_BLAST_RANGE,
 } from "../src/bomberman.types";
@@ -13,6 +14,8 @@ import {
   applyPowerUp,
   blastShapeFor,
   hasPowerUp,
+  rollEnemyDrop,
+  rollHeartDrop,
   secondsLeft,
 } from "../src/powerUps";
 
@@ -115,5 +118,50 @@ describe("secondsLeft", () => {
   it("floors at 0 and never goes negative", () => {
     expect(secondsLeft(t0, t0)).toBe(0);
     expect(secondsLeft(t0 - 99999, t0)).toBe(0);
+  });
+});
+
+describe("rollHeartDrop", () => {
+  // The whole point of the feature: it exists to bail the player out, so it
+  // only shows up when they actually need it.
+  it("never drops while the player is at full lives, however lucky the roll", () => {
+    expect(rollHeartDrop({ lives: MAX_LIVES, chance: 1, roll: () => 0 })).toBe(false);
+  });
+
+  it("never drops above full lives either -- easy starts there", () => {
+    expect(rollHeartDrop({ lives: MAX_LIVES + 1, chance: 1, roll: () => 0 })).toBe(false);
+  });
+
+  it("drops below full lives when the roll comes in under the chance", () => {
+    expect(rollHeartDrop({ lives: MAX_LIVES - 1, chance: 0.5, roll: () => 0.49 })).toBe(true);
+    expect(rollHeartDrop({ lives: 1, chance: 0.25, roll: () => 0.24 })).toBe(true);
+  });
+
+  it("does not drop when the roll comes in at or above the chance", () => {
+    expect(rollHeartDrop({ lives: 1, chance: 0.5, roll: () => 0.5 })).toBe(false);
+    expect(rollHeartDrop({ lives: 1, chance: 0.25, roll: () => 0.9 })).toBe(false);
+  });
+
+  it("respects the difficulty's odds -- the same roll differs by chance", () => {
+    const roll = () => 0.6; // between normal's 0.5 and hard's 0.75
+    expect(rollHeartDrop({ lives: 1, chance: 0.25, roll })).toBe(false); // easy
+    expect(rollHeartDrop({ lives: 1, chance: 0.5, roll })).toBe(false); // normal
+    expect(rollHeartDrop({ lives: 1, chance: 0.75, roll })).toBe(true); // hard
+  });
+});
+
+describe("the heart is not in the random drop pool", () => {
+  // Crates, roaming spawns and the ordinary enemy roll all draw from
+  // POWERUP_KINDS. A heart must only ever come from rollHeartDrop, so it being
+  // absent here is what keeps it exclusive to kills.
+  it("POWERUP_KINDS holds only the timed power-ups", () => {
+    expect([...POWERUP_KINDS].sort()).toEqual(["invincible", "kick", "pierce"]);
+    expect(POWERUP_KINDS).not.toContain("heart");
+  });
+
+  it("rollEnemyDrop can never return a heart, whatever the roll", () => {
+    for (const r of [0, 0.1, 0.32, 0.33, 0.5, 0.99]) {
+      expect(rollEnemyDrop(() => r)).not.toBe("heart");
+    }
   });
 });

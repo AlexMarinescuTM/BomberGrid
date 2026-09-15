@@ -1,6 +1,7 @@
 import {
   BLAST_CRATES,
   BLAST_RANGE,
+  MAX_LIVES,
   PIERCE_BLAST_CRATES,
   PIERCE_BLAST_RANGE,
 } from "./bomberman.types";
@@ -11,12 +12,20 @@ import { pickRandom } from "./randomPick";
 //   invincible -- nothing can kill the player
 //   pierce     -- blasts reach further and punch through a second crate
 //   kick       -- walking into a live bomb sends it sliding (see bombKick.ts)
-// Both the drop lying on the floor and the effect once collected run on the
-// same 30 second clock, and they stack: holding all three is fine.
+//   heart      -- hands a life back; see rollHeartDrop below
+// The first three run on the same 30 second clock whether lying on the floor
+// or once collected, and they stack: holding all three is fine.
+//
+// The heart is the odd one out on both counts. It is consumed the instant it
+// is walked over rather than becoming a timed effect, and it is *not* in
+// POWERUP_KINDS, which is the pool crates, roaming spawns and the ordinary
+// enemy roll all draw from -- a heart can only ever come from killing an
+// enemy, through rollHeartDrop.
 // ---------------------------------------------------------------------------
 
-export type PowerUpKind = "invincible" | "pierce" | "kick";
+export type PowerUpKind = "invincible" | "pierce" | "kick" | "heart";
 
+/** The timed power-ups, and the only ones anything rolls at random. */
 export const POWERUP_KINDS: readonly PowerUpKind[] = [
   "invincible",
   "pierce",
@@ -33,6 +42,9 @@ export const POWERUP_LABEL: Record<PowerUpKind, string> = {
   invincible: "SHIELD",
   pierce: "BLAST",
   kick: "KICK",
+  // Never actually rendered -- the header only labels *active* effects, and a
+  // heart is spent on contact rather than held. Here so the record stays total.
+  heart: "LIFE",
 };
 
 /** A power-up sitting on the floor waiting to be walked over. */
@@ -54,6 +66,30 @@ export type ActivePowerUp = { kind: PowerUpKind; expiresAt: number };
 export function rollEnemyDrop(roll: () => number = Math.random): PowerUpKind | null {
   if (roll() >= ENEMY_DROP_CHANCE) return null;
   return pickRandom(POWERUP_KINDS, roll);
+}
+
+/**
+ * Rolls whether a killed enemy leaves a heart behind.
+ *
+ * Two gates, both deliberate. It only ever comes off a kill -- crates and
+ * roaming spawns draw from POWERUP_KINDS, which excludes it -- and it only
+ * appears while the player is actually short of lives. At full health it is
+ * not a rarer drop, it is not in the pool at all, so the odds the caller does
+ * roll are never diluted by outcomes that would be wasted anyway.
+ *
+ * `chance` is the difficulty's heartDropChance; `roll` is injectable for tests.
+ */
+export function rollHeartDrop({
+  lives,
+  chance,
+  roll = Math.random,
+}: {
+  lives: number;
+  chance: number;
+  roll?: () => number;
+}): boolean {
+  if (lives >= MAX_LIVES) return false;
+  return roll() < chance;
 }
 
 /** Blast dimensions for the current loadout. */

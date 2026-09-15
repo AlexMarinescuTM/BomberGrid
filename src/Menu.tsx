@@ -17,7 +17,7 @@ import {
   UI_LINE_HEIGHT,
 } from "./layout";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
-import { playSfx, setMusicEnabled, setSoundEnabled, startMusic, unlockAudio } from "./sfx";
+import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
 
 function primaryButtonStyle(): CSSProperties {
   return {
@@ -121,13 +121,11 @@ function cycle<T extends string>(ids: readonly T[], current: T, dir: -1 | 1): T 
 /**
  * Wraps a button's own handler with the audio bookkeeping every menu button
  * needs: unlock (a click is a real user gesture, and any button here might be
- * the first one a player ever presses), the theme starting if it hasn't
- * already, and the click itself.
+ * the first one a player ever presses), and the click itself.
  */
 function withClick(fn: () => void): () => void {
   return () => {
     unlockAudio();
-    startMusic();
     playSfx("click");
     fn();
   };
@@ -231,20 +229,10 @@ export default function Menu({
         {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
             matter for a two-state toggle, so onCycle ignores it. CyclePicker's
             own click-sound wrapper fires before this runs, which is why
-            turning MUSIC/SOUND off still gets an audible click but turning
-            SOUND back on doesn't (soundEnabled is still false at that exact
-            moment) -- a minor, harmless asymmetry rather than something worth
-            a bespoke component to avoid. */}
-        <CyclePicker
-          label="MUSIC"
-          value={audioSettings.musicEnabled ? "ON" : "OFF"}
-          onCycle={() => {
-            const next = !audioSettings.musicEnabled;
-            setMusicEnabled(next); // starts or stops the theme immediately
-            onChangeAudioSettings({ ...audioSettings, musicEnabled: next });
-          }}
-        />
-
+            turning SOUND off still gets an audible click but turning it back
+            on doesn't (soundEnabled is still false at that exact moment) -- a
+            minor, harmless asymmetry rather than something worth a bespoke
+            component to avoid. */}
         <CyclePicker
           label="SOUND"
           value={audioSettings.soundEnabled ? "ON" : "OFF"}

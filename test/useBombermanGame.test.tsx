@@ -1,10 +1,18 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { StrictMode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BOMB_FUSE_MS, MAX_BOMBS } from "../src/bomberman.types";
+import {
+  BOMB_FUSE_MS,
+  DEATH_ANIM_MS,
+  MAX_BOMBS,
+  MAX_LIVES,
+  RESPAWN_INVULN_MS,
+} from "../src/bomberman.types";
 import type { CellType, Enemy } from "../src/bomberman.types";
 import * as blast from "../src/blast";
 import * as bombPickups from "../src/bombPickups";
+import * as enemyAI from "../src/enemyAI";
+import * as sfx from "../src/sfx";
 import { BOMB_KICK_MS } from "../src/bombKick";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
@@ -250,6 +258,218 @@ describe("bomb -> fuse -> detonation", () => {
   });
 });
 
+describe("respawn invulnerability", () => {
+  /**
+   * Spawn (1,1) with an enemy sitting right on it, so the moment the player
+   * reappears it is already in contact -- exactly the case the grace period
+   * exists for. The corridor runs east so the enemy has somewhere to be, and
+   * chooseEnemyMove is pinned so it stays put rather than wandering off and
+   * making the test about luck.
+   */
+  function setUpDeathBySharedTile() {
+    const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 1, y: 1, fromX: 1, fromY: 1 }]));
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockReturnValue(null);
+  }
+
+  it("survives the respawn frame with an enemy standing on spawn", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+    const startingLives = result.current.lives;
+
+    // the enemy is already on the player's tile, so the first contact check kills
+    advanceGame(FRAME_MS);
+    expect(result.current.lives).toBe(startingLives - 1);
+
+    // through the death animation and back onto a tile the enemy still occupies
+    advanceGame(DEATH_ANIM_MS + 100);
+    expect(result.current.playerDeath).toBeNull(); // respawned
+    expect(result.current.invulnerable).toBe(true);
+
+    // without the grace period this is an instant second death
+    advanceGame(500);
+    expect(result.current.lives).toBe(startingLives - 1); // still only the one
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("lapses after the grace period, and the next contact lands", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(FRAME_MS); // first death
+    advanceGame(DEATH_ANIM_MS + 100); // respawn, grace begins
+    const livesAfterFirst = result.current.lives;
+    expect(result.current.invulnerable).toBe(true);
+
+    // sit still on the enemy for the whole grace period plus a moment
+    advanceGame(RESPAWN_INVULN_MS + 100);
+    expect(result.current.invulnerable).toBe(false);
+    expect(result.current.lives).toBeLessThan(livesAfterFirst); // it can hurt again
+  });
+
+  it("does not burn through the grace period while the game is paused", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(FRAME_MS);
+    advanceGame(DEATH_ANIM_MS + 100);
+    const lives = result.current.lives;
+    expect(result.current.invulnerable).toBe(true);
+
+    act(() => result.current.setPaused(true));
+    act(() => vi.advanceTimersByTime(RESPAWN_INVULN_MS * 3)); // far longer than the grace
+    act(() => result.current.setPaused(false));
+
+    // the grace had its full length left when we paused, so it still does now
+    expect(result.current.invulnerable).toBe(true);
+    advanceGame(500);
+    expect(result.current.lives).toBe(lives);
+  });
+
+  it("a fresh round does not start mid-grace", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(FRAME_MS);
+    advanceGame(DEATH_ANIM_MS + 100);
+    expect(result.current.invulnerable).toBe(true);
+
+    act(() => result.current.restart());
+    expect(result.current.invulnerable).toBe(false);
+  });
+});
+
+describe("collecting a bomb pickup", () => {
+  it("is audible, and tops the ammo back up", () => {
+    const playSfx = vi.spyOn(sfx, "playSfx");
+    // A crate east of spawn to blow open, and a spur south to retreat down --
+    // a bomb's own tile is in its own blast, so the player needs two tiles of
+    // clearance to survive it.
+    const grid = testGrid([
+      { x: 1, y: 1 }, { x: 2, y: 1, brick: true },
+      { x: 1, y: 2 }, { x: 1, y: 3 },
+    ]);
+    vi.mocked(makeGrid).mockReturnValue(grid);
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    // force that crate to yield bomb ammo -- chooseCrateDrops is covered for
+    // real in drops.test.ts; here only the collection path matters
+    vi.spyOn(bombPickups, "chooseCrateDrops").mockReturnValue([{ x: 2, y: 1, kind: "bomb" }]);
+
+    const { result } = renderHook(() => useBombermanGame());
+    pressSpace(); // bomb at (1,1), spending one
+    pressKeyTap("ArrowDown"); // (1,2) -- still in the blast
+    pressKeyTap("ArrowDown"); // (1,3) -- clear of it
+    const spent = result.current.bombsAvailable;
+    expect(spent).toBe(MAX_BOMBS - 1);
+
+    advanceGame(BOMB_FUSE_MS + 300); // detonation lays the pickup on (2,1)
+    expect(result.current.pickups).toHaveLength(1);
+
+    playSfx.mockClear();
+    pressKeyTap("ArrowUp"); // (1,2)
+    pressKeyTap("ArrowUp"); // (1,1)
+    pressKeyTap("ArrowRight"); // (2,1) -- onto the pickup
+
+    expect(result.current.pickups).toHaveLength(0); // consumed
+    expect(result.current.bombsAvailable).toBe(spent + 1); // and it gave the bomb back
+    expect(playSfx).toHaveBeenCalledWith("pickup"); // the bug: this used to be silent
+  });
+});
+
+describe("the heart drop", () => {
+  /**
+   * Player at (1,1) with an escape route south, and an enemy sealed into
+   * (2,1): its only open neighbour is the tile the bomb goes on, so it cannot
+   * step out of the blast and the kill is deterministic rather than a race
+   * against its own AI.
+   */
+  const killGrid = () =>
+    testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }]);
+
+  /** Bombs the enemy at (2,1), retreats out of range, and waits out both animations. */
+  function bombTheEnemy() {
+    pressSpace(); // bomb on (1,1)
+    pressKeyTap("ArrowDown"); // (1,2) -- still in the blast
+    pressKeyTap("ArrowDown"); // (1,3) -- two tiles out, clear of it
+    advanceGame(BOMB_FUSE_MS + 200); // detonation; the enemy starts burning
+    advanceGame(DEATH_ANIM_MS + 100); // the sweeper retires it and rolls its drop
+  }
+
+  it("drops a heart off a kill while the player is short of lives", () => {
+    vi.mocked(makeGrid).mockReturnValue(killGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    // hard starts at 2 lives, already under the cap, so the gate is open
+    vi.spyOn(Math, "random").mockReturnValue(0); // every roll lands
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    expect(result.current.lives).toBeLessThan(MAX_LIVES);
+
+    bombTheEnemy();
+
+    const heart = result.current.powerUpDrops.find((d) => d.kind === "heart");
+    expect(heart).toBeDefined();
+    expect(heart).toMatchObject({ x: 2, y: 1 }); // right where the enemy fell
+  });
+
+  // The gate that makes the whole feature make sense: at full health a heart
+  // isn't a rarer drop, it is not in the pool at all.
+  it("drops something other than a heart when the player is at full lives", () => {
+    vi.mocked(makeGrid).mockReturnValue(killGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0); // would land a heart, if one were eligible
+
+    // normal starts at exactly MAX_LIVES
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.lives).toBe(MAX_LIVES);
+
+    bombTheEnemy();
+
+    expect(result.current.powerUpDrops.some((d) => d.kind === "heart")).toBe(false);
+    // and the ordinary roll still happened in its place
+    expect(result.current.powerUpDrops.length).toBeGreaterThan(0);
+  });
+
+  it("hands a life back when walked over, and is consumed doing it", () => {
+    vi.mocked(makeGrid).mockReturnValue(killGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    const before = result.current.lives;
+    bombTheEnemy();
+    expect(result.current.powerUpDrops.some((d) => d.kind === "heart")).toBe(true);
+
+    // walk back up from (1,3) to the heart on (2,1)
+    pressKeyTap("ArrowUp"); // (1,2)
+    pressKeyTap("ArrowUp"); // (1,1)
+    pressKeyTap("ArrowRight"); // (2,1) -- onto the heart
+
+    expect(result.current.lives).toBe(before + 1);
+    expect(result.current.powerUpDrops.some((d) => d.kind === "heart")).toBe(false);
+    // it is spent on contact, never held as a timed effect
+    expect(result.current.activePowerUps.some((a) => a.kind === "heart")).toBe(false);
+  });
+
+  it("never takes the player above the cap", () => {
+    vi.mocked(makeGrid).mockReturnValue(killGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const { result } = renderHook(() =>
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
+    );
+    bombTheEnemy();
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowRight");
+
+    expect(result.current.lives).toBeLessThanOrEqual(MAX_LIVES);
+  });
+});
+
 describe("pause", () => {
   it("blocks movement and bomb placement while paused", () => {
     const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
@@ -488,6 +708,14 @@ describe("kicked bombs and enemies", () => {
     // here only its outcome matters, not which roll produced it.
     vi.spyOn(bombPickups, "chooseCrateDrops").mockReturnValue([{ x: 2, y: 1, kind: "kick" }]);
 
+    // Pin the enemy to its starting (5,1). Letting it wander made the outcome a
+    // coin toss on where it happened to be when the kick landed: parked on
+    // (3,1) it blocks the very first step and the bomb never moves at all,
+    // which is correct behaviour but fails the "it genuinely moved" check
+    // below. Frozen, this tests what its name actually claims -- the bomb
+    // slides up the corridor and halts one tile short of the enemy.
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockReturnValue(null);
+
     const { result } = renderHook(() => useBombermanGame());
 
     // 1. drop a bomb at spawn, retreat down the spur to survive it, then
@@ -517,11 +745,9 @@ describe("kicked bombs and enemies", () => {
     expect(result.current.player).toEqual({ x: 1, y: 1 });
     pressKeyTap("ArrowRight"); // walks into the bomb -> kicks it right
 
-    // 3. The enemy AI never idles, so by this point (multiple 500ms AI ticks
-    // already elapsed while setting up) it may well have wandered from its
-    // starting (5,1) -- that's fine. What must hold regardless of where it
-    // currently is: the kick tick's canEnter consults live enemy positions
-    // every step, so the sliding bomb can never land on one.
+    // 3. The kick tick's canEnter consults live enemy positions every step, so
+    // the sliding bomb can never land on one -- it runs out of corridor at the
+    // tile before the enemy and settles there.
     let moved = false;
     for (let i = 0; i < 12; i++) {
       advanceGame(BOMB_KICK_MS);
@@ -533,6 +759,8 @@ describe("kicked bombs and enemies", () => {
     }
     expect(moved).toBe(true); // the kick genuinely engaged, it isn't just sitting at (2,1)
     expect(result.current.bombs[0].dir).toBeNull(); // corridor is finite -- it settles by now
+    // one tile short of the enemy parked on (5,1) -- the whole point
+    expect(result.current.bombs[0]).toMatchObject({ x: 4, y: 1 });
   });
 });
 
@@ -634,17 +862,30 @@ describe("roaming power-ups", () => {
     vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 5, y: 1, fromX: 5, fromY: 1 }]));
     const { result } = renderHook(() => useBombermanGame());
 
+    // Checked on the exact frame each drop appears, rather than after a coarse
+    // 10s jump. The claim here is only that a drop never *spawns* under a live
+    // enemy -- an enemy wandering onto one afterwards is ordinary play, since a
+    // drop sits there for 30s and nothing stops an enemy crossing it. Sampling
+    // late conflates the two, and only ever passed by luck: the roaming period
+    // used to be an exact multiple of the enemy's, so the enemy always stepped
+    // earlier in the same frame and never got another move in before the check.
     let checked = 0;
+    let lastId = -1;
     for (let i = 0; i < 30; i++) {
-      advanceGame(ROAMING_POWERUP_MS);
-      const drop = result.current.powerUpDrops[0];
-      // legal tiles are scarce on this tiny board, so a spawn can genuinely be
-      // skipped some ticks (chooseRoamingTile returning null) -- that's fine,
-      // this test only cares about the ticks where one actually appeared
-      if (!drop) continue;
-      checked++;
-      const alive = result.current.enemies.filter((e) => e.state === "alive");
-      expect(alive.some((e) => e.x === drop.x && e.y === drop.y)).toBe(false);
+      advanceGame(ROAMING_POWERUP_MS - 300); // up to just short of the next spawn
+      for (let frame = 0; frame < 40; frame++) {
+        act(() => vi.advanceTimersByTime(FRAME_MS));
+        const drop = result.current.powerUpDrops[0];
+        // legal tiles are scarce on this tiny board, so a spawn can genuinely be
+        // skipped some ticks (chooseRoamingTile returning null) -- that's fine,
+        // this test only cares about the ticks where one actually appeared
+        if (!drop || drop.id === lastId) continue;
+        lastId = drop.id;
+        checked++;
+        const alive = result.current.enemies.filter((e) => e.state === "alive");
+        expect(alive.some((e) => e.x === drop.x && e.y === drop.y)).toBe(false);
+        break;
+      }
     }
     expect(checked).toBeGreaterThan(10); // the scenario genuinely exercised spawns
   });

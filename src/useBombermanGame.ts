@@ -5,9 +5,11 @@ import {
   DIR_KEYS,
   EXPLOSION_MS,
   MAX_BOMBS,
+  MAX_LIVES,
   PLAYER_MOVE_MS,
   PLAYER_SPAWN,
   RESCUE_NOTICE_MS,
+  RESPAWN_INVULN_MS,
   SOFTLOCK_RESCUE_MS,
 } from "./bomberman.types";
 import type {
@@ -41,6 +43,7 @@ import {
   blastShapeFor,
   hasPowerUp,
   rollEnemyDrop,
+  rollHeartDrop,
 } from "./powerUps";
 import type { ActivePowerUp, PowerUpDrop, PowerUpKind } from "./powerUps";
 import {
@@ -105,6 +108,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // board on its movement transition.
   const [playerDeath, setPlayerDeath] = useState<PlayerDeath>(null);
   const [respawnKey, setRespawnKey] = useState(0);
+  // When the post-respawn grace period runs out; 0 when there isn't one. Held
+  // as state as well as a ref because the player sprite blinks while it lasts,
+  // so the render has to know about it, not just hitPlayer.
+  const [invulnerableUntil, setInvulnerableUntil] = useState(0);
   // bumped once per round, so a restart remounts the entities instead of letting
   // them slide across the board from where the previous round left them
   const [roundKey, setRoundKey] = useState(0);
@@ -129,6 +136,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   pickupsRef.current = pickups;
   const livesRef = useRef(lives);
   livesRef.current = lives;
+  const invulnerableUntilRef = useRef(invulnerableUntil);
+  invulnerableUntilRef.current = invulnerableUntil;
   const playerDeathRef = useRef(playerDeath);
   playerDeathRef.current = playerDeath;
   const enemiesRef = useRef(enemies);
@@ -306,6 +315,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const hitPlayer = useCallback((cause: DeathCause) => {
     if (statusRef.current !== "playing") return;
     if (playerDeathRef.current) return; // already dying; ignore further hits
+    if (Date.now() < invulnerableUntilRef.current) return; // still in the respawn grace period
     if (hasPowerUp(activePowerUpsRef.current, "invincible")) return; // shrugged off
     const death = { cause, startedAt: Date.now() };
     playerDeathRef.current = death; // set synchronously so same-tick hits bail out
@@ -722,7 +732,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     if (status !== "playing") return;
     const hit = pickups.find((pk) => pk.x === player.x && pk.y === player.y);
     if (!hit) return;
-    // tops up ammo, but never past the fixed 3-bomb cap
+    playSfx("pickup"); // same cue as a power-up: collecting anything should be audible
+    // tops up ammo, but never past the fixed cap
     setBombsAvailable((n) => Math.min(n + 1, MAX_BOMBS));
     setPickups((ps) => ps.filter((pk) => pk.id !== hit.id));
   }, [player, pickups, status]);
@@ -733,7 +744,13 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const hit = powerUpDrops.find((d) => d.x === player.x && d.y === player.y);
     if (!hit) return;
     playSfx("pickup");
-    setActivePowerUps((active) => applyPowerUp(active, hit.kind, Date.now()));
+    // The heart is spent on contact rather than held: it hands a life straight
+    // back (never above the cap) instead of joining the timed effects.
+    if (hit.kind === "heart") {
+      setLives((l) => Math.min(l + 1, MAX_LIVES));
+    } else {
+      setActivePowerUps((active) => applyPowerUp(active, hit.kind, Date.now()));
+    }
     // published synchronously, like every other write to this ref: the roaming
     // power-up timer rebuilds the list from it, so leaving it stale until the
     // next render would let it resurrect a drop that was just collected
@@ -823,6 +840,19 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     }
   }, hasTimers && !paused);
 
+  // --- respawn grace: clears itself the frame it lapses ---
+  // Only to stop the blink and let hits land again; hitPlayer reads the
+  // timestamp directly, so nothing depends on this firing promptly.
+  useFrame(
+    (now) => {
+      if (now >= invulnerableUntilRef.current) {
+        invulnerableUntilRef.current = 0;
+        setInvulnerableUntil(0);
+      }
+    },
+    invulnerableUntil > 0 && !paused
+  );
+
   // --- soft-lock rescue ---
   // A blast that breaks no crate yields no pickup, so it is possible to spend
   // the last bomb and be left with no bombs, none ticking, and nothing on the
@@ -886,10 +916,18 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         enemiesRef.current = swept; // synchronous, as everywhere else
         setEnemies(swept);
 
-        // a third of them leave a power-up behind
+        // A third of them leave a power-up behind -- but a heart is checked
+        // first and wins outright when it lands. A tile holds one thing, and
+        // when the player is down to their last lives, being handed one back
+        // beats any 30-second effect.
         const drops: PowerUpDrop[] = [];
         for (const en of finished) {
-          const kind = rollEnemyDrop();
+          const kind = rollHeartDrop({
+            lives: livesRef.current,
+            chance: difficulty.heartDropChance,
+          })
+            ? ("heart" as const)
+            : rollEnemyDrop();
           if (!kind) continue;
           idCounter.current += 1;
           drops.push({
@@ -920,6 +958,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
           playerMovedAtRef.current = 0;
           setPlayer(PLAYER_SPAWN);
           setRespawnKey((k) => k + 1);
+          // a few seconds of grace, so an enemy loitering on spawn cannot take
+          // the next life before the player has even moved
+          const graceUntil = now + RESPAWN_INVULN_MS;
+          invulnerableUntilRef.current = graceUntil; // synchronous: the contact check reads this
+          setInvulnerableUntil(graceUntil);
         }
       }
     },
@@ -947,6 +990,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     playerFromRef.current = PLAYER_SPAWN;
     playerMovedAtRef.current = 0;
     playerDeathRef.current = null;
+    // a fresh round starts clean: the grace period is for respawning mid-round,
+    // and leaving one running would carry into the new board
+    invulnerableUntilRef.current = 0;
     statusRef.current = "playing";
     // the roaming power-up starts over: no drop in play, and no memory of the
     // last round's kind or tile to steer the first spawn away from
@@ -968,6 +1014,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     setParticles([]);
     setLives(difficulty.lives);
     setPlayerDeath(null);
+    setInvulnerableUntil(0);
     setRespawnKey((k) => k + 1);
     // bumps the render keys so entities remount at their spawns rather than
     // gliding there from wherever the last round left them
@@ -1034,6 +1081,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       }
 
       if (playerMovedAtRef.current !== 0) playerMovedAtRef.current += shift;
+      if (invulnerableUntilRef.current !== 0) {
+        const shiftedGrace = invulnerableUntilRef.current + shift;
+        invulnerableUntilRef.current = shiftedGrace;
+        setInvulnerableUntil(shiftedGrace);
+      }
       setNow(Date.now()); // refresh the header countdown immediately rather than on its next rationed tick
     }
 
@@ -1058,6 +1110,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     status,
     flash,
     playerDeath,
+    /** True through the post-respawn grace period -- drives the blink, same as a shield. */
+    invulnerable: invulnerableUntil > 0,
     respawnKey,
     roundKey,
     restart,

@@ -5,6 +5,7 @@ import {
   COLS,
   DEATH_ANIM_MS,
   MAX_BOMBS,
+  MAX_LIVES,
   PLAYER_MOVE_MS,
   ROWS,
 } from "./bomberman.types";
@@ -112,6 +113,10 @@ const POWERUP_ART: Record<
   invincible: { rows: STAR_SPRITE, palette: STAR_COLORS, glow: PAL.gold },
   pierce: { rows: BLAST_ICON_SPRITE, palette: BLAST_ICON_COLORS, glow: PAL.fire2 },
   kick: { rows: BOOT_SPRITE, palette: BOOT_COLORS, glow: PAL.cyan },
+  // The same heart the HUD draws, so what drops is visibly the thing you are
+  // short of. It's 8x8 against the others' 16x16, which only means chunkier
+  // pixels at the same drawn size -- PixelSprite scales by viewBox.
+  heart: { rows: HEART_SPRITE, palette: HEART_COLORS, glow: PAL.red },
 };
 
 /** One header slot: an icon, a label and the seconds ticking down beside it. */
@@ -268,6 +273,7 @@ export default function Bomberman({
     status,
     flash,
     playerDeath,
+    invulnerable,
     respawnKey,
     roundKey,
     restart,
@@ -284,7 +290,10 @@ export default function Bomberman({
   const { cell, spritePx } = boardSizeFor(settings.gridSize);
   const spriteInset = (cell - spritePx) / 2;
 
-  const isInvincible = activePowerUps.some((a) => a.kind === "invincible");
+  // The shield power-up and the post-respawn grace period both make the player
+  // untouchable, so both blink the sprite the same way -- what matters to read
+  // off the screen is "nothing can hit me right now", not which one granted it.
+  const isInvincible = activePowerUps.some((a) => a.kind === "invincible") || invulnerable;
 
   // --- quit confirmation: Escape opens it (and pauses the game behind it),
   // Escape again or NO cancels, YES or Enter leaves for the menu. A listener
@@ -372,7 +381,7 @@ export default function Bomberman({
         }}
       >
         <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          {Array.from({ length: 3 }).map((_, i) => (
+          {Array.from({ length: MAX_LIVES }).map((_, i) => (
             <PixelSprite
               key={i}
               rows={HEART_SPRITE}

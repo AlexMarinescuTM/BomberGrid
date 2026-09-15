@@ -31,13 +31,29 @@ export type DifficultyConfig = {
   chaseChance: number;
   /** Starting (and restart) life total. */
   lives: number;
+  /**
+   * Odds a killed enemy leaves a heart behind, checked before the ordinary
+   * power-up roll and only while the player is below MAX_LIVES.
+   *
+   * This one runs *backwards* against the rest of the table: hard is the most
+   * generous. It is compensation rather than mercy -- hard starts with the
+   * fewest lives and kills the fastest, so hearts have to come back faster for
+   * a run to survive its own difficulty.
+   */
+  heartDropChance: number;
 };
 
-/** `normal` reproduces the game's original, unmodified balance exactly. */
+/**
+ * `normal` is the original balance except for enemy speed, which was slowed
+ * across easy and normal: enemies stepping every half second were quick enough
+ * to walk back out of a blast they were already standing in, which read as
+ * them being suspiciously good at dodging rather than as a fair loss. Hard is
+ * left at its original pace deliberately -- that reflex is the point there.
+ */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
-  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 600, chaseChance: 0.15, lives: 4 },
-  normal: { label: "NORMAL", enemyCount: 3, enemyMoveMs: 500, chaseChance: 0.25, lives: 3 },
-  hard: { label: "HARD", enemyCount: 4, enemyMoveMs: 380, chaseChance: 0.4, lives: 2 },
+  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 750, chaseChance: 0.15, lives: 4, heartDropChance: 0.25 },
+  normal: { label: "NORMAL", enemyCount: 3, enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5 },
+  hard: { label: "HARD", enemyCount: 4, enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75 },
 };
 
 export const DIFFICULTY_IDS: readonly DifficultyId[] = ["easy", "normal", "hard"];
@@ -56,15 +72,13 @@ export const DEFAULT_SETTINGS: GameSettings = {
  * Audio preferences -- separate from GameSettings because nothing about them
  * is a round setting: they can change mid-game, useBombermanGame has no need
  * to know about them (muting happens inside sfx.ts itself), and folding them
- * in would force every GameSettings-shaped value in the codebase to carry two
- * fields that are only ever read by the menu.
+ * in would force every GameSettings-shaped value in the codebase to carry a
+ * field that is only ever read by the menu.
  */
 export type AudioSettings = {
-  musicEnabled: boolean;
   soundEnabled: boolean;
 };
 
 export const DEFAULT_AUDIO_SETTINGS: AudioSettings = {
-  musicEnabled: true,
   soundEnabled: true,
 };

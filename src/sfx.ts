@@ -3,13 +3,12 @@ import bombRumbleUrl from "./assets/sfx/bomb-rumble.wav";
 import pickupUrl from "./assets/sfx/pickup.wav";
 import kickUrl from "./assets/sfx/kick.wav";
 import clickUrl from "./assets/sfx/click.wav";
-import themeUrl from "./assets/music/theme.wav";
 
 // ---------------------------------------------------------------------------
-// Audio. Short, synthesized 8-bit-style clips and a looping theme, all played
-// through the Web Audio API rather than <audio> elements -- one-shot clips so
-// overlapping plays (two bombs going off close together) don't cut each other
-// off, and the theme so it can loop sample-accurately with no gap at the seam.
+// Sound effects: short, synthesized 8-bit-style clips played through the Web
+// Audio API rather than <audio> elements, so overlapping plays (two bombs
+// going off close together) don't cut each other off -- every play gets its
+// own buffer source.
 //
 // Browsers refuse to let an AudioContext actually *play* before a real user
 // gesture, so nothing here can be heard until unlockAudio() has been called
@@ -22,10 +21,9 @@ import themeUrl from "./assets/music/theme.wav";
 // its own sound had finished decoding and come out silent, which is a bad
 // first impression for something that's supposed to feel satisfying.
 //
-// setSoundEnabled/setMusicEnabled back the menu's two toggles. They're
-// independent of each other (muting one never touches the other) and this is
-// the only place either is enforced -- callers just keep calling playSfx()/
-// startMusic() as normal, and muting is invisible to them.
+// setSoundEnabled backs the menu's SOUND toggle, and this is the only place
+// it is enforced -- callers just keep calling playSfx() as normal, and muting
+// is invisible to them.
 // ---------------------------------------------------------------------------
 
 export type SfxKind = "bombBoom" | "bombRumble" | "pickup" | "kick" | "click";
@@ -88,11 +86,7 @@ export function unlockAudio(): void {
   if (!loaded) loaded = decodeAll(context);
 }
 
-/**
- * The menu's SOUND toggle. Gates playSfx() only -- the theme has its own
- * separate MUSIC toggle (setMusicEnabled) -- so muting one never touches the
- * other. Defaults to on: silence is an opt-out, not the initial state.
- */
+/** The menu's SOUND toggle. Defaults to on: silence is an opt-out, not the initial state. */
 let soundEnabled = true;
 
 export function setSoundEnabled(enabled: boolean): void {
@@ -119,89 +113,12 @@ export function playSfx(kind: SfxKind): void {
   source.start();
 }
 
-// --- background music -------------------------------------------------------
-// A single looping theme, independent of the one-shot clips above: it needs
-// to start once and keep playing across screens (menu, gameplay, the game-over
-// overlay) rather than fire-and-forget, so it gets its own small bit of state
-// instead of living in `buffers`.
-
-/** Quieter than the effects, so a bomb going off still cuts through it. */
-const MUSIC_VOLUME = 0.35;
-
-let musicLoading: Promise<AudioBuffer> | null = null;
-let musicSource: AudioBufferSourceNode | null = null;
-let musicGain: GainNode | null = null;
-/** The menu's MUSIC toggle. Defaults to on, mirroring soundEnabled above. */
-let musicEnabled = true;
-
-function decodeMusic(context: AudioContext): Promise<AudioBuffer> {
-  if (!musicLoading) {
-    musicLoading = fetch(themeUrl)
-      .then((response) => response.arrayBuffer())
-      .then((bytes) => context.decodeAudioData(bytes));
-  }
-  return musicLoading;
-}
-
-/**
- * Starts the theme looping, if it isn't already. Safe to call repeatedly --
- * every menu button does, since any of them might be the click that first
- * unlocks audio -- only the first call that actually lands starts anything.
- * A no-op while musicEnabled is false, so an incidental call from some other
- * button can never override an explicit "off" choice.
- */
-export function startMusic(): void {
-  if (!musicEnabled) return;
-  const context = ensureContext();
-  if (!context) return;
-  if (context.state === "suspended") void context.resume();
-  if (musicSource) return; // already playing
-
-  decodeMusic(context).then((buffer) => {
-    // Re-checked here, not just at the top of startMusic(): musicEnabled can
-    // have flipped to false while this was decoding (setMusicEnabled(false)
-    // calls stopMusic() synchronously, but if the very first start of the
-    // session hadn't actually created a node yet, that stop() has nothing to
-    // stop -- without this check the theme would start playing anyway the
-    // moment decoding finished, silently overriding the very toggle meant to
-    // prevent it).
-    if (musicSource || !musicEnabled) return;
-    musicGain = context.createGain();
-    musicGain.gain.value = MUSIC_VOLUME;
-    musicGain.connect(context.destination);
-    musicSource = context.createBufferSource();
-    musicSource.buffer = buffer;
-    musicSource.loop = true; // the buffer is exactly one bar-aligned phrase, so this loops seamlessly
-    musicSource.connect(musicGain);
-    musicSource.start();
-  });
-}
-
-/** Stops the theme outright. */
-export function stopMusic(): void {
-  musicSource?.stop();
-  musicSource?.disconnect();
-  musicSource = null;
-  musicGain?.disconnect();
-  musicGain = null;
-}
-
-/** The menu's MUSIC toggle: flips the flag startMusic() checks, and acts immediately either way. */
-export function setMusicEnabled(enabled: boolean): void {
-  musicEnabled = enabled;
-  if (enabled) startMusic();
-  else stopMusic();
-}
-
 // Kicked off the moment this module loads rather than waiting for a gesture:
-// decoding needs no gesture, only resuming the context (inside
-// unlockAudio/startMusic) does, so by the time any button is actually
-// clicked -- including the very first one of the session -- everything is, in
-// practice, already sitting in memory ready to play.
+// decoding needs no gesture, only resuming the context (inside unlockAudio)
+// does, so by the time any button is actually clicked -- including the very
+// first one of the session -- every clip is, in practice, already sitting in
+// memory ready to play.
 {
   const context = ensureContext();
-  if (context) {
-    loaded = decodeAll(context);
-    void decodeMusic(context);
-  }
+  if (context) loaded = decodeAll(context);
 }

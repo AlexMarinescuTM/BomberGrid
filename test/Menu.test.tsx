@@ -3,19 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Menu from "../src/Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
 
-// The real playSfx/unlockAudio/startMusic/setMusicEnabled/setSoundEnabled go
-// through the Web Audio API, which jsdom doesn't have -- and this file isn't
-// testing that machinery anyway (sfx.test.tsx already does). What matters
-// here is the *wiring*: that every button in the menu actually calls them,
-// and still does whatever it did before.
+// The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
+// which jsdom doesn't have -- and this file isn't testing that machinery
+// anyway (sfx.test.tsx already does). What matters here is the *wiring*: that
+// every button in the menu actually calls them, and still does whatever it did
+// before.
 vi.mock("../src/sfx", () => ({
   playSfx: vi.fn(),
-  startMusic: vi.fn(),
   unlockAudio: vi.fn(),
-  setMusicEnabled: vi.fn(),
   setSoundEnabled: vi.fn(),
 }));
-import { playSfx, setMusicEnabled, setSoundEnabled, startMusic, unlockAudio } from "../src/sfx";
+import { playSfx, setSoundEnabled, unlockAudio } from "../src/sfx";
 
 afterEach(() => {
   cleanup();
@@ -37,11 +35,10 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) 
 }
 
 describe("menu button audio", () => {
-  it("PLAY unlocks audio, starts the theme, clicks, and still calls onPlay", () => {
+  it("PLAY unlocks audio, clicks, and still calls onPlay", () => {
     const { onPlay } = renderMenu();
     fireEvent.click(screen.getByText("PLAY"));
     expect(unlockAudio).toHaveBeenCalledTimes(1);
-    expect(startMusic).toHaveBeenCalledTimes(1);
     expect(playSfx).toHaveBeenCalledWith("click");
     expect(onPlay).toHaveBeenCalledTimes(1);
   });
@@ -50,7 +47,6 @@ describe("menu button audio", () => {
     const { onExit } = renderMenu();
     fireEvent.click(screen.getByText("EXIT"));
     expect(unlockAudio).toHaveBeenCalledTimes(1);
-    expect(startMusic).toHaveBeenCalledTimes(1);
     expect(playSfx).toHaveBeenCalledWith("click");
     expect(onExit).toHaveBeenCalledTimes(1);
   });
@@ -69,60 +65,39 @@ describe("menu button audio", () => {
 
   // Any button could be the very first thing a player ever clicks, so every
   // one of them unlocks -- this only holds together because the real
-  // unlockAudio/startMusic are idempotent, which sfx.test.tsx pins separately.
-  it("every button unlocks and starts the theme on its own, not just the first one", () => {
+  // unlockAudio is idempotent, which sfx.test.tsx pins separately.
+  it("every button unlocks on its own, not just the first one pressed", () => {
     renderMenu();
     fireEvent.click(screen.getByText("PLAY"));
     fireEvent.click(screen.getByLabelText("next grid size"));
     expect(unlockAudio).toHaveBeenCalledTimes(2);
-    expect(startMusic).toHaveBeenCalledTimes(2);
   });
 });
 
-describe("MUSIC and SOUND toggles", () => {
-  it("MUSIC starts as ON and flips to OFF, calling setMusicEnabled and updating settings", () => {
+describe("the SOUND toggle", () => {
+  it("starts ON and flips to OFF, calling setSoundEnabled and updating settings", () => {
     const { onChangeAudioSettings } = renderMenu();
-    expect(screen.getAllByText("ON")).toHaveLength(2); // both toggles start ON
+    expect(screen.getByText("ON")).not.toBeNull();
 
-    fireEvent.click(screen.getByLabelText("next music"));
-    expect(setMusicEnabled).toHaveBeenCalledWith(false);
-    expect(onChangeAudioSettings).toHaveBeenCalledWith({
-      ...DEFAULT_AUDIO_SETTINGS,
-      musicEnabled: false,
-    });
-  });
-
-  it("SOUND flips to OFF the same way, independently of MUSIC", () => {
-    const { onChangeAudioSettings } = renderMenu();
-
-    fireEvent.click(screen.getByLabelText("previous sound"));
+    fireEvent.click(screen.getByLabelText("next sound"));
     expect(setSoundEnabled).toHaveBeenCalledWith(false);
-    expect(setMusicEnabled).not.toHaveBeenCalled(); // the two toggles don't touch each other
-    expect(onChangeAudioSettings).toHaveBeenCalledWith({
-      ...DEFAULT_AUDIO_SETTINGS,
-      soundEnabled: false,
-    });
+    expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: false });
   });
 
   it("toggling back from OFF to ON calls the setter with true", () => {
     const { onChangeAudioSettings } = renderMenu({
-      audioSettings: { musicEnabled: false, soundEnabled: true },
+      audioSettings: { soundEnabled: false },
     });
+    expect(screen.getByText("OFF")).not.toBeNull();
 
-    fireEvent.click(screen.getByLabelText("next music"));
-    expect(setMusicEnabled).toHaveBeenCalledWith(true);
-    expect(onChangeAudioSettings).toHaveBeenCalledWith({
-      musicEnabled: true,
-      soundEnabled: true,
-    });
+    fireEvent.click(screen.getByLabelText("next sound"));
+    expect(setSoundEnabled).toHaveBeenCalledWith(true);
+    expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: true });
   });
 
   it("either arrow flips the same boolean -- there's no meaningful 'direction' for two states", () => {
     const { onChangeAudioSettings } = renderMenu();
-    fireEvent.click(screen.getByLabelText("previous music")); // "previous", not "next" -- still just flips
-    expect(onChangeAudioSettings).toHaveBeenCalledWith({
-      ...DEFAULT_AUDIO_SETTINGS,
-      musicEnabled: false,
-    });
+    fireEvent.click(screen.getByLabelText("previous sound")); // "previous", not "next" -- still just flips
+    expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: false });
   });
 });
