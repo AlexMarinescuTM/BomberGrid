@@ -1,20 +1,29 @@
 name: Test
 
+# The PR gate. A ruleset on GitHub makes both dev and main take changes only
+# through a pull request, and only once the job below has passed on it -- with
+# no bypass for anyone. So the flow is: branch -> PR into dev -> PR into main.
 on:
   push:
-    branches: [dev]
+    branches: [dev, main]
   pull_request:
     # A PR targeting dev is checked against dev's current state; a PR
     # targeting main is checked against main's -- so a dev -> main promotion
     # PR runs the suite against exactly what would land on main if merged.
     branches: [dev, main]
+  workflow_dispatch: # re-run it by hand from the Actions tab
 
 permissions:
   contents: read
 
 jobs:
   test:
+    # This name IS the required check: the ruleset waits for a check called
+    # exactly "tests-and-build". Rename it and every PR will sit waiting for a
+    # check that never arrives -- update the ruleset in the same change.
+    name: tests-and-build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -24,4 +33,13 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm test
+
+      # Every test, not a subset: the whole suite runs in seconds, and a
+      # subset would only let through whatever it skipped.
+      - name: Tests
+        run: npm test
+
+      # tsc -b, then the production bundle -- catches type errors and a game
+      # that would not build at all, which the tests alone can miss.
+      - name: Typecheck and production build
+        run: npm run build
