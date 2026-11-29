@@ -25,6 +25,8 @@ import {
   PLAYER_COLORS,
   PLAYER_IDLE_FRAMES,
   PLAYER_SPRITE,
+  SOUND_OFF_COLORS,
+  SOUND_OFF_SPRITE,
   STAR_COLORS,
   STAR_SPRITE,
 } from "../src/pixelArt";
@@ -52,6 +54,7 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
   ["BLAST_ICON", BLAST_ICON_SPRITE, BLAST_ICON_COLORS],
   ["BOOT", BOOT_SPRITE, BOOT_COLORS],
   ["HEART", HEART_SPRITE, HEART_COLORS],
+  ["SOUND_OFF", SOUND_OFF_SPRITE, SOUND_OFF_COLORS],
   ...CRATE_SPRITES.map(
     (rows, i): [string, readonly string[], Record<string, string>] => [
       `CRATE[${i}]`,
@@ -188,5 +191,18 @@ describe("crateImage", () => {
     for (let y = 0; y < 20; y++) {
       for (let x = 0; x < 20; x++) expect(crateImage(x, y)).toBeTruthy();
     }
+  });
+});
+
+describe("SOUND_OFF_SPRITE (the HUD's mute symbol)", () => {
+  it("is square, since sprites are always drawn into a square", () => {
+    expect(SOUND_OFF_SPRITE).toHaveLength(SOUND_OFF_SPRITE[0].length);
+  });
+
+  it("has its red stroke running corner to corner, straight through the speaker", () => {
+    SOUND_OFF_SPRITE.forEach((row, i) => expect(row[i]).toBe("R"));
+    // and the stroke is the only red in it
+    const reds = SOUND_OFF_SPRITE.join("").split("").filter((c) => c === "R");
+    expect(reds).toHaveLength(SOUND_OFF_SPRITE.length);
   });
 });

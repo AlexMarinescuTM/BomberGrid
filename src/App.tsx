@@ -106,7 +106,12 @@ function App() {
   return (
     <GameShell>
       {screen === "playing" ? (
-        <Bomberman settings={settings} onBackToMenu={() => setScreen("menu")} />
+        <Bomberman
+          settings={settings}
+          onBackToMenu={() => setScreen("menu")}
+          audioSettings={audioSettings}
+          onChangeAudioSettings={setAudioSettings}
+        />
       ) : screen === "exited" ? (
         <ExitScreen onBackToMenu={() => setScreen("menu")} />
       ) : (
