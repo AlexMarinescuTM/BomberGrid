@@ -28,6 +28,7 @@ vi.mock("../src/gridGeneration", async (importOriginal) => {
   };
 });
 import { makeEnemies, makeGrid } from "../src/gridGeneration";
+import { setSoundEnabled } from "../src/sfx";
 
 // Real timers, and nothing here waits on the clock: every step is a click or a
 // key press, so the game's own frame loops never get far enough to end a round
@@ -37,7 +38,10 @@ beforeEach(() => {
   vi.mocked(makeEnemies).mockClear();
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
 function pressKey(key: string) {
   act(() => {
@@ -138,6 +142,34 @@ describe("menu -> game -> menu", () => {
     quitToMenu();
 
     expect(screen.getByText("OFF")).not.toBeNull();
+  });
+});
+
+describe("mute: the game's M key and the menu's SOUND row are one setting", () => {
+  const soundOffSymbol = () => screen.queryByRole("img", { name: "SOUND OFF" });
+
+  it("muting with M in the game shows SOUND OFF in the menu afterwards", () => {
+    render(<App />);
+    click("PLAY");
+    pressKey("m");
+    expect(soundOffSymbol()).not.toBeNull();
+    expect(setSoundEnabled).toHaveBeenLastCalledWith(false);
+
+    quitToMenu();
+    expect(screen.getByText("OFF")).not.toBeNull();
+  });
+
+  it("SOUND turned off in the menu shows the sound-off symbol in the game", () => {
+    render(<App />);
+    click("next sound"); // ON -> OFF
+    click("PLAY");
+    expect(soundOffSymbol()).not.toBeNull();
+
+    pressKey("m"); // and M in the game turns it back on, for the menu too
+    expect(soundOffSymbol()).toBeNull();
+    expect(setSoundEnabled).toHaveBeenLastCalledWith(true);
+    quitToMenu();
+    expect(screen.getByText("ON")).not.toBeNull();
   });
 });
 

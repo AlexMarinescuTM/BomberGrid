@@ -58,6 +58,7 @@ const CONTROLS: readonly { action: string; keys: string }[] = [
   { action: "MOVE", keys: "ARROWS / WASD" },
   { action: "BOMB", keys: "SPACE" },
   { action: "PAUSE", keys: "P" },
+  { action: "MUTE", keys: "M" },
   { action: "QUIT TO MENU", keys: "ESC" },
 ];
 
