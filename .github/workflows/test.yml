@@ -11,7 +11,16 @@ on:
     # targeting main is checked against main's -- so a dev -> main promotion
     # PR runs the suite against exactly what would land on main if merged.
     branches: [dev, main]
-  workflow_dispatch: # re-run it by hand from the Actions tab
+  # Run the whole thing by hand, any time: Actions tab -> Test -> Run workflow.
+  # GitHub only offers that button for workflows on the default branch (main).
+  workflow_dispatch:
+  # And once a week on its own, every Monday at 06:00 UTC, so a dependency or
+  # runner change that breaks the build is caught even in a week with no PRs.
+  # Scheduled runs only ever use main's copy of this file. A failure emails
+  # whoever last changed this cron line. GitHub pauses schedules in a public
+  # repo after 60 days with no activity -- re-enable it from the Actions tab.
+  schedule:
+    - cron: "0 6 * * 1"
 
 permissions:
   contents: read
