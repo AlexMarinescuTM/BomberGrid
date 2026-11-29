@@ -27,10 +27,23 @@ npx vitest run --project node                # only the pure-logic suite (or --p
 
 ## How changes land (enforced on GitHub)
 
-A ruleset ("PR gate: dev and main") protects **both `dev` and `main`**: no direct pushes, no force-push or deletion, changes only by pull request, and the PR can merge only once the `tests-and-build` check passes. **Nobody can bypass it**, admins included. So:
+A ruleset ("PR gate: dev and main") protects **both `dev` and `main`**: no direct pushes, no force-push or deletion, changes only by pull request, and the PR can merge only once the `tests-and-build` check passes. **Nobody can bypass it**, admins included.
 
-1. Branch from `dev` → PR into `dev`.
-2. Promote with a PR from `dev` → `main`.
+**The owner's PR rules:**
+
+1. Changes reach `main` through a PR **from `dev` into `main`**.
+2. Opening a PR runs the gate (the `tests-and-build` check).
+3. If the gate passes, the PR can be merged.
+4. If the gate fails, the PR cannot be merged. It needs a new commit that fixes the failure.
+5. Every new commit added to a PR runs the gate again, and rules 3 and 4 apply to that run.
+6. A PR from any other branch is gated the same way, and rules 3 and 4 apply there too.
+
+In practice, because `dev` takes no direct pushes:
+
+- **A change** starts on a branch cut from `dev`, goes through a PR into `dev` (gated, rule 6), and reaches `main` with the next `dev` → `main` PR (rules 1–5).
+- **A fix for a failing `dev` → `main` PR** takes the same route: a branch, then a PR into `dev`. Merging it adds a new commit to the open `dev` → `main` PR, so its gate runs again (rule 5).
+
+Notes:
 
 - The check is the job in `.github/workflows/test.yml`: `npm ci`, `npm test`, `npm run build`. The job's `name: tests-and-build` *is* the required check; renaming it leaves every PR waiting forever unless the ruleset is updated too.
 - The same workflow also runs on pushes to `dev`/`main`, every Monday 06:00 UTC, and on demand (Actions → Test → Run workflow). The schedule and the button only use `main`'s copy of the file.
