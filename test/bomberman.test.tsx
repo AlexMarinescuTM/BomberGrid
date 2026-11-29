@@ -1,18 +1,51 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
 import { DEFAULT_SETTINGS } from "../src/gameSettings";
+import type { AudioSettings } from "../src/gameSettings";
+
+// jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx). Mocked
+// so the mute key's effect on it can be seen.
+vi.mock("../src/sfx", () => ({
+  playSfx: vi.fn(),
+  unlockAudio: vi.fn(),
+  setSoundEnabled: vi.fn(),
+}));
+import { setSoundEnabled } from "../src/sfx";
 
 // A real, unmocked grid -- none of these tests care what's actually on the
-// board, only about the Escape/Enter-driven quit-confirmation overlay, which
-// is independent of tile layout, enemies, or anything else in play. Real
-// timers throughout: nothing here advances the clock, so the game's own frame
-// loops never get far enough to change `status` mid-test.
-afterEach(cleanup);
+// board, only about the overlays and keys layered over it, which are
+// independent of tile layout, enemies, or anything else in play. Real timers
+// throughout: nothing here advances the clock, so the game's own frame loops
+// never get far enough to change `status` mid-test.
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
 
-function renderGame(onBackToMenu = vi.fn()) {
-  const view = render(<Bomberman settings={DEFAULT_SETTINGS} onBackToMenu={onBackToMenu} />);
-  return { onBackToMenu, ...view };
+/**
+ * Renders the game with its sound setting held in state above it, the way App
+ * holds it -- so a change the game sends up comes straight back down as a prop.
+ */
+function renderGame(onBackToMenu = vi.fn(), { soundEnabled = true } = {}) {
+  const onChangeAudioSettings = vi.fn();
+  function WithAudioSettings() {
+    const [audioSettings, setAudioSettings] = useState<AudioSettings>({ soundEnabled });
+    return (
+      <Bomberman
+        settings={DEFAULT_SETTINGS}
+        onBackToMenu={onBackToMenu}
+        audioSettings={audioSettings}
+        onChangeAudioSettings={(next) => {
+          onChangeAudioSettings(next);
+          setAudioSettings(next);
+        }}
+      />
+    );
+  }
+  const view = render(<WithAudioSettings />);
+  return { onBackToMenu, onChangeAudioSettings, ...view };
 }
 
 function pressKey(key: string, { repeat = false } = {}) {
@@ -120,10 +153,13 @@ describe("pause", () => {
   it("holding P down does not flicker it on and off", () => {
     const { container } = renderGame();
     pressKey("p");
-    pressKey("p", { repeat: true }); // the key's own auto-repeat
-    pressKey("p", { repeat: true });
-    expect(screen.getByText("PAUSED")).not.toBeNull();
-    expect(gameFrozen(container)).toBe(true);
+    // the key's own auto-repeat -- checked after every one, since an even
+    // number of stray toggles would cancel out and hide the flicker
+    for (let i = 0; i < 3; i++) {
+      pressKey("p", { repeat: true });
+      expect(screen.getByText("PAUSED")).not.toBeNull();
+      expect(gameFrozen(container)).toBe(true);
+    }
   });
 
   it("PAUSED is lettered exactly like the BOMBER GRID title", () => {
@@ -194,5 +230,89 @@ describe("pause", () => {
   it("the footer lists P alongside the other keys", () => {
     renderGame();
     expect(screen.getByText(/P - PAUSE/)).not.toBeNull();
+  });
+});
+
+describe("mute", () => {
+  const soundOffSymbol = () => screen.queryByRole("img", { name: "SOUND OFF" });
+  const gameFrozen = (container: HTMLElement) =>
+    (container.firstElementChild as HTMLElement).classList.contains("px-frozen");
+
+  it("shows no sound-off symbol while sound is on", () => {
+    renderGame();
+    expect(soundOffSymbol()).toBeNull();
+  });
+
+  it("M mutes: the symbol appears, sound goes off, and the setting goes back up", () => {
+    const { onChangeAudioSettings } = renderGame();
+    pressKey("m");
+    expect(soundOffSymbol()).not.toBeNull();
+    expect(setSoundEnabled).toHaveBeenCalledWith(false);
+    expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: false });
+  });
+
+  it("M again unmutes: the symbol goes and sound comes back", () => {
+    const { onChangeAudioSettings } = renderGame();
+    pressKey("m");
+    pressKey("m");
+    expect(soundOffSymbol()).toBeNull();
+    expect(setSoundEnabled).toHaveBeenLastCalledWith(true);
+    expect(onChangeAudioSettings).toHaveBeenLastCalledWith({ soundEnabled: true });
+  });
+
+  it("works with a capital M too (Shift or Caps Lock)", () => {
+    renderGame();
+    pressKey("M");
+    expect(soundOffSymbol()).not.toBeNull();
+    pressKey("M");
+    expect(soundOffSymbol()).toBeNull();
+  });
+
+  it("holding M down does not flicker the sound on and off", () => {
+    renderGame();
+    pressKey("m");
+    pressKey("m", { repeat: true }); // the key's own auto-repeat
+    pressKey("m", { repeat: true });
+    expect(setSoundEnabled).toHaveBeenCalledTimes(1);
+    expect(soundOffSymbol()).not.toBeNull();
+  });
+
+  it("shows the symbol from the start when SOUND was already off in the menu", () => {
+    renderGame(vi.fn(), { soundEnabled: false });
+    expect(soundOffSymbol()).not.toBeNull();
+    pressKey("m"); // and M turns it back on from there
+    expect(setSoundEnabled).toHaveBeenCalledWith(true);
+    expect(soundOffSymbol()).toBeNull();
+  });
+
+  it("does not pause the game, or touch anything else", () => {
+    const { container, onBackToMenu } = renderGame();
+    pressKey("m");
+    expect(gameFrozen(container)).toBe(false);
+    expect(screen.queryByText("PAUSED")).toBeNull();
+    expect(screen.queryByText("QUIT TO MENU?")).toBeNull();
+    expect(onBackToMenu).not.toHaveBeenCalled();
+  });
+
+  it("works while paused, and leaves the pause as it was", () => {
+    const { container } = renderGame();
+    pressKey("p");
+    pressKey("m");
+    expect(soundOffSymbol()).not.toBeNull();
+    expect(screen.getByText("PAUSED")).not.toBeNull();
+    expect(gameFrozen(container)).toBe(true);
+  });
+
+  it("works behind the quit dialog, without closing it", () => {
+    renderGame();
+    pressKey("Escape");
+    pressKey("m");
+    expect(setSoundEnabled).toHaveBeenCalledWith(false);
+    expect(screen.getByText("QUIT TO MENU?")).not.toBeNull();
+  });
+
+  it("the footer lists M alongside the other keys", () => {
+    renderGame();
+    expect(screen.getByText(/M - MUTE/)).not.toBeNull();
   });
 });

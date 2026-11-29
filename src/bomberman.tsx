@@ -10,7 +10,8 @@ import {
 } from "./bomberman.types";
 import type { ExplosionCell } from "./bomberman.types";
 import { useBombermanGame } from "./useBombermanGame";
-import type { GameSettings } from "./gameSettings";
+import type { AudioSettings, GameSettings } from "./gameSettings";
+import { setSoundEnabled } from "./sfx";
 import {
   FOOTER_H,
   FRAME_GAP,
@@ -38,6 +39,8 @@ import {
   BOOT_COLORS,
   BOOT_SPRITE,
   STAR_COLORS,
+  SOUND_OFF_COLORS,
+  SOUND_OFF_SPRITE,
   STAR_SPRITE,
   ENEMY_COLORS,
   ENEMY_IDLE_FRAMES,
@@ -265,9 +268,14 @@ function EmberPlume({ left, top, cell }: { left: number; top: number; cell: numb
 export default function Bomberman({
   settings,
   onBackToMenu,
+  audioSettings,
+  onChangeAudioSettings,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
+  /** The menu's SOUND setting, which M toggles from in here too. */
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
 }) {
   const {
     grid,
@@ -351,6 +359,25 @@ export default function Bomberman({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [status, confirmQuit, pausedByPlayer, setPaused, onBackToMenu]);
+
+  // --- mute ---
+  // M turns sound off and on from anywhere on this screen -- paused, behind
+  // the quit dialog, or over the game-over overlay -- since it is not gameplay.
+  // It is the very same setting as the menu's SOUND row, so it goes back up
+  // through onChangeAudioSettings and the menu shows the change on return.
+  const soundOn = audioSettings.soundEnabled;
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "m" && e.key !== "M") return;
+      e.preventDefault();
+      // a held key repeats, and would strobe the sound on and off
+      if (e.repeat) return;
+      setSoundEnabled(!soundOn);
+      onChangeAudioSettings({ ...audioSettings, soundEnabled: !soundOn });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [audioSettings, soundOn, onChangeAudioSettings]);
 
   const explodedMap = new Map<string, ExplosionCell>();
   explosions.forEach((e) =>
@@ -442,6 +469,16 @@ export default function Bomberman({
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8, marginLeft: "auto" }}>
           <PixelSprite rows={ENEMY_SPRITE} palette={ENEMY_COLORS} size={18} />
           <span>{enemies.filter((e) => e.state === "alive").length}</span>
+        </div>
+
+        {/* The slot is always there, so muting never shunts the HUD sideways --
+            only the symbol inside it comes and goes. */}
+        <div style={{ width: 20, height: 20, flexShrink: 0 }}>
+          {!soundOn && (
+            <span role="img" aria-label="SOUND OFF" title="SOUND OFF (M)">
+              <PixelSprite rows={SOUND_OFF_SPRITE} palette={SOUND_OFF_COLORS} size={20} />
+            </span>
+          )}
         </div>
       </div>
 
@@ -755,7 +792,7 @@ export default function Bomberman({
           textAlign: "center",
         }}
       >
-        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; P - PAUSE &nbsp;&nbsp; ESC - QUIT
+        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; P - PAUSE &nbsp;&nbsp; M - MUTE &nbsp;&nbsp; ESC - QUIT
         <br />
         BLAST THE BRICKS &nbsp;&nbsp; CLEAR THE GRID
       </div>

@@ -391,6 +391,30 @@ export const HEART_SPRITE = [
 
 export const HEART_COLORS: Record<string, string> = { R: PAL.red, h: "#ff9aa8" };
 export const HEART_COLORS_DIM: Record<string, string> = { R: "#39293a", h: "#443349" };
+
+/**
+ * Sound off: the usual mute symbol -- a speaker, its sound waves dimmed, and a
+ * red stroke straight through the lot. Shown in the HUD while sound is muted.
+ * 10x10, so it is drawn at 20px to keep every pixel square.
+ */
+export const SOUND_OFF_SPRITE = [
+  "R.........",
+  ".R...S....",
+  "..R.SS.w..",
+  ".SSRSS..w.",
+  ".SSSRS..w.",
+  ".SSSSR..w.",
+  ".SSSSSR.w.",
+  "....SS.R..",
+  ".....S..R.",
+  ".........R",
+] as const;
+
+export const SOUND_OFF_COLORS: Record<string, string> = {
+  S: PAL.ui,
+  w: PAL.uiDim,
+  R: PAL.red,
+};
 /**
  * A bomb slot that is in use -- its bomb is out on the board -- drawn as a
  * shadow of the bomb, in the same muted register as a spent heart. The cord

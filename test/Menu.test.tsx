@@ -117,6 +117,7 @@ describe("controls", () => {
       ["MOVE", "ARROWS / WASD"],
       ["BOMB", "SPACE"],
       ["PAUSE", "P"],
+      ["MUTE", "M"],
       ["QUIT TO MENU", "ESC"],
     ];
     for (const [action, keys] of rows) {
