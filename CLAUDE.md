@@ -1,0 +1,111 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+**Keep this file current.** Any change that makes something here inaccurate, or that a future agent would need to know (commands, the branch/PR flow, architecture conventions, game rules, testing approach, known open items), updates this file in the same branch and PR.
+
+## What this is
+
+A browser Bomberman clone: React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
+
+## Commands
+
+```bash
+npm run dev        # Vite dev server, http://localhost:5173
+npm test           # whole suite once (vitest run)
+npm run build      # tsc -b (typecheck app + tests + node configs), then vite build
+npm run lint       # eslint -- not clean, see "Known open items"
+npm run preview    # serve the production build
+
+npx vitest                                   # watch mode
+npx vitest run test/drops.test.ts            # one file
+npx vitest run -t "bomb capacity"            # tests whose name matches
+npx vitest run --project node                # only the pure-logic suite (or --project dom)
+```
+
+**Windows gotcha:** vitest 4.1.12 fails to collect *any* test (`Cannot read properties of undefined (reading 'config')`) when the project path reaches it with a lowercase drive letter (`e:\...`). PowerShell normalises to `E:` and works; Git Bash (`/e/...`) and a `cd e:\` in cmd do not. Run tests from PowerShell or an upper-case `E:` path. CI (Linux) is unaffected.
+
+## How changes land (enforced on GitHub)
+
+A ruleset ("PR gate: dev and main") protects **both `dev` and `main`**: no direct pushes, no force-push or deletion, changes only by pull request, and the PR can merge only once the `tests-and-build` check passes. **Nobody can bypass it**, admins included.
+
+**The owner's PR rules:**
+
+1. Changes reach `main` through a PR **from `dev` into `main`**.
+2. Opening a PR runs the gate (the `tests-and-build` check).
+3. If the gate passes, the PR can be merged.
+4. If the gate fails, the PR cannot be merged. It needs a new commit that fixes the failure.
+5. Every new commit added to a PR runs the gate again, and rules 3 and 4 apply to that run.
+6. A PR from any other branch is gated the same way, and rules 3 and 4 apply there too.
+
+In practice, because `dev` takes no direct pushes:
+
+- **A change** starts on a branch cut from `dev`, goes through a PR into `dev` (gated, rule 6), and reaches `main` with the next `dev` → `main` PR (rules 1–5).
+- **A fix for a failing `dev` → `main` PR** takes the same route: a branch, then a PR into `dev`. Merging it adds a new commit to the open `dev` → `main` PR, so its gate runs again (rule 5).
+
+Notes:
+
+- The check is the job in `.github/workflows/test.yml`: `npm ci`, `npm test`, `npm run build`. The job's `name: tests-and-build` *is* the required check; renaming it leaves every PR waiting forever unless the ruleset is updated too.
+- The same workflow also runs on pushes to `dev`/`main`, every Monday 06:00 UTC, and on demand (Actions → Test → Run workflow). The schedule and the button only use `main`'s copy of the file.
+- "Require branch up to date" is deliberately **off**: each `dev` → `main` merge commit would otherwise leave `dev` permanently "out of date", and updating `dev` would itself need another PR.
+- Lint is not part of the gate (it isn't clean yet).
+
+**Owner's standing rule: do not commit, push, or open/merge PRs unless explicitly asked in that turn.** Implementing and verifying a change is not permission to commit it.
+
+## Architecture
+
+### Screens and layout
+
+`App.tsx` switches between three screens (`Menu`, `Bomberman`, an exit screen) inside `GameShell`. Every screen is a fixed **800×600** (`layout.ts`); `GameShell` scales that one screen to the window by a whole-number factor so the pixel art stays crisp. Nothing measures the DOM or the viewport: every chrome row has a declared height, and the board gets exactly what's left. The grid-size setting changes **tile size, not window size** (`cellSizeFor`).
+
+### Game logic vs rendering
+
+- **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, pause, restart. It also listens for the gameplay keys (arrows/WASD, Space).
+- **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
+
+### Conventions the hook depends on (read before changing it)
+
+- **One animation-frame loop.** `frameLoop.ts` runs a single shared `requestAnimationFrame` pump; the hook subscribes with `useFrame` (every frame) and `useFrameInterval` (a fixed ms cadence). Every deadline is wall-clock `Date.now()`, so a faster monitor buys sampling resolution, never speed.
+- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `restart()` resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
+- **State + ref mirrors.** Timed callbacks read refs (`xRef.current`), not render-time state, and writes publish to the ref synchronously *before* `setState`. Several things can happen inside one tick (a bomb placed while an enemy decides, chained detonations), and each must see the previous one's result. The `react-hooks/refs` lint errors come from this idiom and are accepted.
+- **Keep updaters pure.** `main.tsx` uses StrictMode, which double-invokes state updaters. Randomness, drops and sounds are computed *outside* updaters (see `detonate` and the death sweeper), otherwise they happen twice.
+- **Randomness is injectable.** Pure functions take an optional `roll = Math.random` so tests can force outcomes.
+- **Contact uses on-screen positions.** Logical position jumps to the next tile instantly while the sprite glides there; a catch is judged on the tweened positions with sub-tile hitboxes (`collision.ts`).
+- **A tile holds one thing.** Drops never stack: death drops sidestep to a free neighbour (`placeDeathDrops`), and roaming spawns avoid occupied tiles, including enemies still burning.
+- **Pause freezes CSS too.** The screen root gets `.px-frozen` while paused, stopping every CSS animation (fuses, death animations); the PAUSED label is exempt.
+
+### Sound
+
+`sfx.ts` plays the WAVs in `src/assets/sfx/` through Web Audio. Clips decode at module load. `unlockAudio()` must run inside a user gesture, so every menu button calls it. Muting is enforced only inside `sfx.ts` (`setSoundEnabled`), so callers just call `playSfx()`. Without Web Audio (jsdom, some tabs) everything no-ops. There is no generator script for the clips; they are committed assets. Background music was removed on purpose.
+
+### Build note
+
+`vite.config.ts` enables the React Compiler (`@rolldown/plugin-babel` + `reactCompilerPreset`); `vitest.config.ts` does not, so tests run without it.
+
+## Game rules the owner chose deliberately
+
+Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `powerUps.ts` and `gameSettings.ts`.
+
+- **Bombs are capacity, not ammo.** Start at `START_BOMBS` (1) on the board at once; a bomb frees its slot when it detonates, so the player can never run out (there is no soft-lock rescue any more). Each bomb pickup raises capacity by one up to `MAX_BOMBS` (5). Capacity is kept through a death and reset by a new round. The HUD draws one bomb per slot, dimmed while that bomb is on the board.
+- **Crate drops:** one roll per crate, 1/3 for *anything*, split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
+- **Every killed enemy drops a power-up.** First a heart is rolled: hearts come only from kills, only while lives < `MAX_LIVES` (3), at 1/4 easy, 2/4 normal, 3/4 hard (hard is deliberately the most generous).
+- **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
+- **Respawn grace:** 3s of invulnerability after respawning, shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
+- **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request; hard's 380ms step is intentionally unchanged.
+
+## Testing
+
+- Two Vitest projects (`vitest.config.ts`): `*.test.ts` run in **node** (pure logic), `*.test.tsx` in **jsdom** (anything rendering React).
+- `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`), and uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame.
+- To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
+- `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
+- Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.
+
+## Known open items
+
+- **Easy starts with 4 lives** but the HUD draws, and hearts top up to, `MAX_LIVES` = 3, so the fourth life isn't shown. Raised with the owner; not yet decided.
+- **Lint:** 20 pre-existing problems: 16 `react-hooks/refs` (the ref-mirror idiom above), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
+- **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
+- **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.
+- `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/bomb svg/bomb.jfif` and `public/icons.svg` are Vite-template leftovers that nothing references.
