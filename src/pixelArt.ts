@@ -391,6 +391,20 @@ export const HEART_SPRITE = [
 
 export const HEART_COLORS: Record<string, string> = { R: PAL.red, h: "#ff9aa8" };
 export const HEART_COLORS_DIM: Record<string, string> = { R: "#39293a", h: "#443349" };
+/**
+ * A bomb slot that is in use -- its bomb is out on the board -- drawn as a
+ * shadow of the bomb, in the same muted register as a spent heart. The cord
+ * and flame go dark too: an unlit silhouette reads as "not ready yet".
+ */
+export const BOMB_COLORS_DIM: Record<string, string> = {
+  K: PAL.ink,
+  d: "#2a2a3e",
+  h: "#3c3c56",
+  c: "#4a4256",
+  f: "#35304a",
+  s: "#3e3550",
+  S: "#463c58",
+};
 
 // --- tile styling ----------------------------------------------------------
 // Classic 16-bit tiles are flat fills with a hard 1px ink outline and a chunky

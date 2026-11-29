@@ -4,7 +4,6 @@ import {
   BOMB_FUSE_MS,
   COLS,
   DEATH_ANIM_MS,
-  MAX_BOMBS,
   MAX_LIVES,
   PLAYER_MOVE_MS,
   ROWS,
@@ -33,6 +32,7 @@ import {
   BLAST_ICON_COLORS,
   BLAST_ICON_SPRITE,
   BOMB_COLORS,
+  BOMB_COLORS_DIM,
   BOMB_FUSE_FRAMES,
   BOMB_SPRITE,
   BOOT_COLORS,
@@ -68,6 +68,20 @@ import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
 
 // Hard-banded fireball -- concentric rings with no soft falloff anywhere.
 const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
+
+/**
+ * The "BOMBER GRID" title's lettering, shared with the PAUSED label so the two
+ * can never drift apart.
+ */
+const TITLE_TEXT_STYLE: React.CSSProperties = {
+  fontSize: 16,
+  letterSpacing: 2,
+  color: PAL.gold,
+  textShadow: `3px 3px 0 ${PAL.ink}`,
+};
+
+/** One full on-and-off cycle of the PAUSED label's blink. */
+const PAUSE_BLINK_MS = 750;
 
 // The two overlay button looks -- gold for the affirmative action (PLAY AGAIN,
 // YES), neutral panel for the way back (MAIN MENU, NO). Shared by both the
@@ -260,13 +274,12 @@ export default function Bomberman({
     player,
     enemies,
     bombs,
-    bombsAvailable,
+    bombCapacity,
     pickups,
     crateBreaks,
     powerUpDrops,
     activePowerUps,
     now,
-    rescueNotice,
     explosions,
     particles,
     lives,
@@ -278,6 +291,7 @@ export default function Bomberman({
     roundKey,
     restart,
     enemyMoveMs,
+    paused,
     setPaused,
   } = useBombermanGame(settings);
 
@@ -295,20 +309,38 @@ export default function Bomberman({
   // off the screen is "nothing can hit me right now", not which one granted it.
   const isInvincible = activePowerUps.some((a) => a.kind === "invincible") || invulnerable;
 
-  // --- quit confirmation: Escape opens it (and pauses the game behind it),
-  // Escape again or NO cancels, YES or Enter leaves for the menu. A listener
-  // of its own rather than folded into useBombermanGame's -- this is UI
-  // navigation, not gameplay, and needs onBackToMenu, which the hook doesn't
+  // --- pause and quit ---
+  // P pauses and resumes. Escape opens the quit confirmation (pausing the game
+  // behind it); Escape again or NO cancels, YES or Enter leaves for the menu.
+  // The game stays paused while either one is up, so backing out of the quit
+  // dialog over a P-pause lands back on the pause, not in live play. A
+  // listener of its own rather than folded into useBombermanGame's -- this is
+  // UI navigation, not gameplay, and needs onBackToMenu, which the hook doesn't
   // have.
+  const [pausedByPlayer, setPausedByPlayer] = useState(false);
   const [confirmQuit, setConfirmQuit] = useState(false);
+  const closeQuitDialog = () => {
+    setConfirmQuit(false);
+    setPaused(pausedByPlayer);
+  };
   useEffect(() => {
     if (status !== "playing") return; // the win/lose overlay has its own navigation already
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
         const next = !confirmQuit;
-        setPaused(next);
         setConfirmQuit(next);
+        setPaused(next || pausedByPlayer);
+        return;
+      }
+      // the quit dialog has the floor while it is up
+      if ((e.key === "p" || e.key === "P") && !confirmQuit) {
+        e.preventDefault();
+        // a held key repeats, and would strobe the pause on and off
+        if (e.repeat) return;
+        const next = !pausedByPlayer;
+        setPausedByPlayer(next);
+        setPaused(next);
         return;
       }
       if (e.key === "Enter" && confirmQuit) {
@@ -318,7 +350,7 @@ export default function Bomberman({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [status, confirmQuit, setPaused, onBackToMenu]);
+  }, [status, confirmQuit, pausedByPlayer, setPaused, onBackToMenu]);
 
   const explodedMap = new Map<string, ExplosionCell>();
   explosions.forEach((e) =>
@@ -327,6 +359,10 @@ export default function Bomberman({
 
   return (
     <div
+      // While paused, every CSS animation on the screen holds still too (see
+      // .px-frozen below): the bombs' fuses, the death animations and so on
+      // are timed to the game clock, which a pause stops.
+      className={paused ? "px-frozen" : undefined}
       style={{
         display: "flex",
         flexDirection: "column",
@@ -355,13 +391,10 @@ export default function Bomberman({
           layout.ts budgeted for it. */}
       <h1
         style={{
-          fontSize: 16,
+          ...TITLE_TEXT_STYLE,
           height: TITLE_H,
           lineHeight: `${TITLE_H}px`,
-          letterSpacing: 2,
           margin: 0,
-          color: PAL.gold,
-          textShadow: `3px 3px 0 ${PAL.ink}`,
         }}
       >
         BOMBER GRID
@@ -391,11 +424,19 @@ export default function Bomberman({
           ))}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8 }}>
-          <PixelSprite rows={BOMB_SPRITE} palette={BOMB_COLORS} size={18} />
-          <span style={{ color: bombsAvailable === 0 ? PAL.red : PAL.ui }}>
-            {bombsAvailable}/{MAX_BOMBS}
-          </span>
+        {/* One bomb per slot of capacity: lit while ready to drop, a dark
+            silhouette while its bomb is out on the board. Only the slots the
+            player has actually earned are drawn, so the row grows as they
+            collect bomb pickups rather than showing empty sockets up front. */}
+        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+          {Array.from({ length: bombCapacity }).map((_, i) => (
+            <PixelSprite
+              key={i}
+              rows={BOMB_SPRITE}
+              palette={i < bombCapacity - bombs.length ? BOMB_COLORS : BOMB_COLORS_DIM}
+              size={18}
+            />
+          ))}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8, marginLeft: "auto" }}>
@@ -691,33 +732,6 @@ export default function Bomberman({
           );
         })}
 
-        {/* soft-lock rescue toast */}
-        {rescueNotice !== null && (
-          <div
-            key={rescueNotice}
-            style={{
-              ...panelStyle(),
-              position: "absolute",
-              left: "50%",
-              top: 14,
-              transform: "translateX(-50%)",
-              padding: "10px 14px",
-              display: "flex",
-              alignItems: "center",
-              gap: 10,
-              zIndex: 9,
-              pointerEvents: "none",
-              whiteSpace: "nowrap",
-              animation: "px-toast 260ms steps(4) both",
-            }}
-          >
-            <PixelSprite rows={BOMB_SPRITE} palette={BOMB_COLORS} size={20} />
-            <div style={{ fontSize: 8, lineHeight: 1.8 }}>
-              <div style={{ color: PAL.gold }}>NO WAY OUT</div>
-              <div style={{ color: PAL.ui }}>+1 FREE BOMB</div>
-            </div>
-          </div>
-        )}
 
         {/* CRT scanlines */}
         <div
@@ -741,7 +755,7 @@ export default function Bomberman({
           textAlign: "center",
         }}
       >
-        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; ESC - QUIT
+        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; P - PAUSE &nbsp;&nbsp; ESC - QUIT
         <br />
         BLAST THE BRICKS &nbsp;&nbsp; CLEAR THE GRID
       </div>
@@ -799,12 +813,42 @@ export default function Bomberman({
         </div>
       )}
 
+      {pausedByPlayer && !confirmQuit && (
+        // Only a light dim, unlike the overlays here that ask a question: the
+        // frozen board stays readable underneath, so the player can take stock
+        // of it before resuming. The quit dialog, when opened over a pause,
+        // covers this entirely, so it steps aside for it.
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(10,10,18,0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            zIndex: 10,
+            fontFamily: PIXEL_FONT,
+            lineHeight: UI_LINE_HEIGHT,
+          }}
+        >
+          <div
+            role="status"
+            // exempt from .px-frozen: this is the one thing that moves while paused
+            className="px-pause-label"
+            style={{
+              ...TITLE_TEXT_STYLE,
+              animation: `px-blink ${PAUSE_BLINK_MS}ms steps(1, end) infinite`,
+            }}
+          >
+            PAUSED
+          </div>
+        </div>
+      )}
+
       {confirmQuit && (
         // Same fixed-to-the-screen treatment as the game-over overlay above,
         // and on top of it (it can only ever show while status === "playing",
-        // so the two never actually overlap) -- fully hiding the board also
-        // means nobody notices that the frozen bombs/enemies underneath are
-        // paused via state, not via their own CSS animations.
+        // so the two never actually overlap). The game is paused behind it.
         <div
           style={{
             position: "fixed",
@@ -846,13 +890,7 @@ export default function Bomberman({
               <button onClick={onBackToMenu} style={overlayButtonStyle("primary")}>
                 YES
               </button>
-              <button
-                onClick={() => {
-                  setPaused(false);
-                  setConfirmQuit(false);
-                }}
-                style={overlayButtonStyle("secondary")}
-              >
+              <button onClick={closeQuitDialog} style={overlayButtonStyle("secondary")}>
                 NO
               </button>
             </div>
@@ -951,9 +989,16 @@ export default function Bomberman({
           to   { opacity: 0.35; }
         }
 
-        @keyframes px-toast {
-          0%   { opacity: 0; transform: translateX(-50%) translateY(-8px); }
-          100% { opacity: 1; transform: translateX(-50%) translateY(0); }
+        /* PAUSED: shown for the first half of each cycle, hidden for the second */
+        @keyframes px-blink {
+          0%  { opacity: 1; }
+          50% { opacity: 0; }
+        }
+
+        /* Paused: every animation holds where it is. !important so it wins
+           over the play state some sprites set inline for themselves. */
+        .px-frozen *:not(.px-pause-label) {
+          animation-play-state: paused !important;
         }
       `}</style>
     </div>

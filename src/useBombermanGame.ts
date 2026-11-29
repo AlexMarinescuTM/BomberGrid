@@ -8,9 +8,8 @@ import {
   MAX_LIVES,
   PLAYER_MOVE_MS,
   PLAYER_SPAWN,
-  RESCUE_NOTICE_MS,
   RESPAWN_INVULN_MS,
-  SOFTLOCK_RESCUE_MS,
+  START_BOMBS,
 } from "./bomberman.types";
 import type {
   Bomb,
@@ -42,6 +41,7 @@ import {
   applyPowerUp,
   blastShapeFor,
   hasPowerUp,
+  placeDeathDrops,
   rollEnemyDrop,
   rollHeartDrop,
 } from "./powerUps";
@@ -83,20 +83,16 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     makeEnemies(initialGridRef.current!, difficulty.enemyCount)
   );
   const [bombs, setBombs] = useState<Bomb[]>([]);
-  // bombsAvailable is the ammo the player can actually spend right now. It only
-  // drops when a bomb is placed and only rises from pickups (a bomb detonating
-  // never hands a "slot" back on its own) -- and it's clamped to MAX_BOMBS,
-  // which is a fixed ceiling for the whole run: pickups top the ammo back up,
-  // they never raise the cap itself.
-  const [bombsAvailable, setBombsAvailable] = useState(MAX_BOMBS);
+  // How many bombs may be on the board at once -- a limit, not ammo. Nothing is
+  // spent: a bomb frees its slot by detonating, so the player can always bomb
+  // again once the last one has gone off. Pickups raise it, up to MAX_BOMBS.
+  const [bombCapacity, setBombCapacity] = useState(START_BOMBS);
   const [pickups, setPickups] = useState<Pickup[]>([]);
   const [crateBreaks, setCrateBreaks] = useState<CrateBreak[]>([]);
   const [powerUpDrops, setPowerUpDrops] = useState<PowerUpDrop[]>([]);
   const [activePowerUps, setActivePowerUps] = useState<ActivePowerUp[]>([]);
   // ticks only while something is counting down, so the header can show seconds
   const [now, setNow] = useState(() => Date.now());
-  // set when the soft-lock rescue fires, so the UI can show a brief toast
-  const [rescueNotice, setRescueNotice] = useState<number | null>(null);
   const [explosions, setExplosions] = useState<Explosion[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
   const [lives, setLives] = useState(difficulty.lives);
@@ -130,8 +126,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   statusRef.current = status;
   const bombsRef = useRef(bombs);
   bombsRef.current = bombs;
-  const bombsAvailableRef = useRef(bombsAvailable);
-  bombsAvailableRef.current = bombsAvailable;
+  const bombCapacityRef = useRef(bombCapacity);
+  bombCapacityRef.current = bombCapacity;
   const pickupsRef = useRef(pickups);
   pickupsRef.current = pickups;
   const livesRef = useRef(lives);
@@ -226,7 +222,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     if (statusRef.current !== "playing") return;
     if (pausedRef.current) return; // frozen behind the quit-confirm overlay
     if (playerDeathRef.current) return; // no bombing from beyond the grave
-    if (bombsAvailableRef.current <= 0) return;
+    // every slot already has a bomb ticking (or sliding) in it
+    if (bombsRef.current.length >= bombCapacityRef.current) return;
     const p = playerRef.current;
     if (bombsRef.current.some((b) => b.x === p.x && b.y === p.y)) return;
     idCounter.current += 1;
@@ -243,7 +240,6 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // and walk straight onto it.
     bombsRef.current = [...bombsRef.current, bomb];
     setBombs((bs) => [...bs, bomb]);
-    setBombsAvailable((n) => n - 1);
 
     // An enemy that had already committed to this tile is mid-slide onto it and
     // would finish standing on the bomb, so turn it back. Checking walkability
@@ -543,20 +539,20 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       setEnemies(nextEnemies);
     }
 
-    // Any pickup standing in this blast is consumed by the fire -- work out the
-    // survivors first, because that determines whether the player is about to be
-    // left with no way of ever getting another bomb.
+    // Any pickup standing in this blast is consumed by the fire.
     const survivingPickups = pickupsRef.current.filter(
       (pk) => !cells.some((c) => c.x === pk.x && c.y === pk.y)
     );
 
-    // Roll each destroyed crate for a spare bomb or a power-up, including the
-    // guaranteed bomb when the player would otherwise be left with no way of
-    // ever getting another one.
+    // Roll each destroyed crate for a bomb pickup or a power-up. Bomb pickups
+    // only while there is a slot left for each one to fill -- counting the ones
+    // already lying on the board -- since collecting one past the cap does nothing.
     const crateDrops = chooseCrateDrops({
       brickCells: cells.filter((c) => c.wasBrick),
-      survivingPickupCount: survivingPickups.length,
-      bombsAvailable: bombsAvailableRef.current,
+      bombPickupBudget: Math.max(
+        0,
+        MAX_BOMBS - bombCapacityRef.current - survivingPickups.length
+      ),
     });
 
     const newPickups: Pickup[] = [];
@@ -730,12 +726,22 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // --- collision check: player picks up a bomb pickup ---
   useEffect(() => {
     if (status !== "playing") return;
-    const hit = pickups.find((pk) => pk.x === player.x && pk.y === player.y);
+    // looked up in the ref, not the rendered list: a blast since the render may
+    // already have burnt it, and a pickup that is gone grants nothing
+    const hit = pickupsRef.current.find((pk) => pk.x === player.x && pk.y === player.y);
     if (!hit) return;
     playSfx("pickup"); // same cue as a power-up: collecting anything should be audible
-    // tops up ammo, but never past the fixed cap
-    setBombsAvailable((n) => Math.min(n + 1, MAX_BOMBS));
-    setPickups((ps) => ps.filter((pk) => pk.id !== hit.id));
+    // One more bomb out at once, for the rest of the round, up to the cap.
+    // Both refs are published synchronously, like every other write to them: a
+    // bomb going off before the next render reads them, and a stale pickups
+    // list would put this pickup straight back under the player (and hand out
+    // a second slot), while a stale capacity would refuse the slot just earned.
+    const nextCapacity = Math.min(bombCapacityRef.current + 1, MAX_BOMBS);
+    bombCapacityRef.current = nextCapacity;
+    setBombCapacity(nextCapacity);
+    const remaining = pickupsRef.current.filter((pk) => pk.id !== hit.id);
+    pickupsRef.current = remaining;
+    setPickups(remaining);
   }, [player, pickups, status]);
 
   // --- collision check: player walks over a power-up drop ---
@@ -779,8 +785,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         ...powerUpDropsRef.current
           .filter((d) => d.id !== roamingIdRef.current)
           .map((d) => ({ x: d.x, y: d.y })),
+        // dying ones too: an enemy still burning on its tile is about to leave
+        // its own drop there
         ...enemiesRef.current
-          .filter((e) => e.state === "alive")
+          .filter((e) => e.state !== "dead")
           .map((e) => ({ x: e.x, y: e.y })),
       ];
 
@@ -853,34 +861,6 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     invulnerableUntil > 0 && !paused
   );
 
-  // --- soft-lock rescue ---
-  // A blast that breaks no crate yields no pickup, so it is possible to spend
-  // the last bomb and be left with no bombs, none ticking, and nothing on the
-  // floor to collect -- an unwinnable position. Sit in that state for a few
-  // seconds and the game hands over a single bomb to get moving again.
-  const isStranded =
-    status === "playing" &&
-    !playerDeath &&
-    bombsAvailable === 0 &&
-    bombs.length === 0 &&
-    pickups.length === 0;
-
-  useEffect(() => {
-    if (!isStranded) return;
-    const t = setTimeout(() => {
-      // exactly one bomb, and only if still empty-handed when the timer lands
-      setBombsAvailable((n) => (n === 0 ? 1 : n));
-      setRescueNotice(Date.now());
-    }, SOFTLOCK_RESCUE_MS);
-    return () => clearTimeout(t);
-  }, [isStranded]);
-
-  useEffect(() => {
-    if (rescueNotice === null) return;
-    const t = setTimeout(() => setRescueNotice(null), RESCUE_NOTICE_MS);
-    return () => clearTimeout(t);
-  }, [rescueNotice]);
-
   // --- win check: hold off until every incineration has finished so the
   // victory overlay doesn't cover the last enemy's death animation ---
   useEffect(() => {
@@ -916,24 +896,35 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         enemiesRef.current = swept; // synchronous, as everywhere else
         setEnemies(swept);
 
-        // A third of them leave a power-up behind -- but a heart is checked
+        // Every one of them leaves a power-up behind -- but a heart is checked
         // first and wins outright when it lands. A tile holds one thing, and
         // when the player is down to their last lives, being handed one back
-        // beats any 30-second effect.
+        // beats any 30-second effect. For the same reason nothing is stacked:
+        // an enemy that fell where something already lies -- including another
+        // enemy's drop from this same sweep -- drops on a free tile beside it.
+        const occupied = [
+          ...powerUpDropsRef.current,
+          ...pickupsRef.current,
+          ...bombsRef.current,
+        ];
+        const placed = placeDeathDrops(
+          finished,
+          occupied,
+          (x, y) => gridRef.current[y]?.[x] === "empty"
+        );
         const drops: PowerUpDrop[] = [];
-        for (const en of finished) {
+        for (const { x, y } of placed) {
           const kind = rollHeartDrop({
             lives: livesRef.current,
             chance: difficulty.heartDropChance,
           })
             ? ("heart" as const)
             : rollEnemyDrop();
-          if (!kind) continue;
           idCounter.current += 1;
           drops.push({
             id: idCounter.current,
-            x: en.x,
-            y: en.y,
+            x,
+            y,
             kind,
             expiresAt: now + POWERUP_MS,
           });
@@ -984,7 +975,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     pickupsRef.current = [];
     powerUpDropsRef.current = [];
     activePowerUpsRef.current = [];
-    bombsAvailableRef.current = MAX_BOMBS;
+    bombCapacityRef.current = START_BOMBS;
     livesRef.current = difficulty.lives;
     playerRef.current = PLAYER_SPAWN;
     playerFromRef.current = PLAYER_SPAWN;
@@ -1004,12 +995,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     setPlayer(PLAYER_SPAWN);
     setEnemies(newEnemies);
     setBombs([]);
-    setBombsAvailable(MAX_BOMBS);
+    setBombCapacity(START_BOMBS);
     setPickups([]);
     setCrateBreaks([]);
     setPowerUpDrops([]);
     setActivePowerUps([]);
-    setRescueNotice(null);
     setExplosions([]);
     setParticles([]);
     setLives(difficulty.lives);
@@ -1097,13 +1087,12 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     player,
     enemies,
     bombs,
-    bombsAvailable,
+    bombCapacity,
     pickups,
     crateBreaks,
     powerUpDrops,
     activePowerUps,
     now,
-    rescueNotice,
     explosions,
     particles,
     lives,

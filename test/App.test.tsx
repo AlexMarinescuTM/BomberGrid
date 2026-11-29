@@ -1,0 +1,156 @@
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../src/App";
+import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
+
+// Integration tests for the whole app: the real Menu, the real game and the
+// real App state between them, driven only by clicks and key presses the way
+// a player would. The unit tests cover each screen alone; what's checked here
+// is the wiring between them -- that what's picked in the menu is what the
+// game actually starts with, and that leaving a round and coming back works.
+
+// jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx).
+vi.mock("../src/sfx", () => ({
+  playSfx: vi.fn(),
+  unlockAudio: vi.fn(),
+  setSoundEnabled: vi.fn(),
+}));
+
+// Still the real board generator -- just watched, so a test can see which grid
+// size and enemy count the game was really started with. The rendered board
+// gives no easy way to read either back off the page.
+vi.mock("../src/gridGeneration", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../src/gridGeneration")>();
+  return {
+    ...real,
+    makeGrid: vi.fn(real.makeGrid),
+    makeEnemies: vi.fn(real.makeEnemies),
+  };
+});
+import { makeEnemies, makeGrid } from "../src/gridGeneration";
+
+// Real timers, and nothing here waits on the clock: every step is a click or a
+// key press, so the game's own frame loops never get far enough to end a round
+// mid-test.
+beforeEach(() => {
+  vi.mocked(makeGrid).mockClear();
+  vi.mocked(makeEnemies).mockClear();
+});
+
+afterEach(cleanup);
+
+function pressKey(key: string) {
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+  });
+}
+
+function click(label: string) {
+  fireEvent.click(screen.getByRole("button", { name: label }));
+}
+
+/** The menu's PLAY button is there only while the menu is showing. */
+function onMenu() {
+  return screen.queryByRole("button", { name: "PLAY" }) !== null;
+}
+
+/** Escape, then YES on the quit dialog -- the in-game way back to the menu. */
+function quitToMenu() {
+  pressKey("Escape");
+  click("YES");
+}
+
+describe("menu -> game -> menu", () => {
+  it("opens on the menu, and PLAY starts a round with the default settings", () => {
+    render(<App />);
+    expect(onMenu()).toBe(true);
+    expect(makeGrid).not.toHaveBeenCalled();
+
+    click("PLAY");
+
+    expect(onMenu()).toBe(false);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemyCount);
+  });
+
+  it("starts the game with the grid size and difficulty picked in the menu", () => {
+    render(<App />);
+    click("next grid size"); // MEDIUM -> LARGE
+    click("next difficulty"); // NORMAL -> HARD
+    expect(screen.getByText("LARGE")).not.toBeNull();
+    expect(screen.getByText("HARD")).not.toBeNull();
+
+    click("PLAY");
+
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemyCount);
+  });
+
+  it("quitting a round goes back to the menu, with the settings still as they were picked", () => {
+    render(<App />);
+    click("previous grid size"); // MEDIUM -> SMALL
+    click("previous difficulty"); // NORMAL -> EASY
+    click("PLAY");
+
+    quitToMenu();
+
+    expect(onMenu()).toBe(true);
+    expect(screen.getByText("SMALL")).not.toBeNull();
+    expect(screen.getByText("EASY")).not.toBeNull();
+  });
+
+  it("playing again after quitting starts a fresh round, not the old one", () => {
+    render(<App />);
+    click("PLAY");
+    quitToMenu();
+    vi.mocked(makeGrid).mockClear();
+
+    click("PLAY");
+
+    expect(onMenu()).toBe(false);
+    expect(makeGrid).toHaveBeenCalledTimes(1); // a new board was built
+    // the quit dialog from last time isn't still open over the new round
+    expect(screen.queryByText("QUIT TO MENU?")).toBeNull();
+    // and the new round still responds to Escape like normal
+    pressKey("Escape");
+    expect(screen.getByText("QUIT TO MENU?")).not.toBeNull();
+  });
+
+  it("settings changed between rounds apply to the next round", () => {
+    render(<App />);
+    click("PLAY");
+    quitToMenu();
+    vi.mocked(makeGrid).mockClear();
+    vi.mocked(makeEnemies).mockClear();
+
+    click("next grid size"); // MEDIUM -> LARGE
+    click("previous difficulty"); // NORMAL -> EASY
+    click("PLAY");
+
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemyCount);
+  });
+
+  it("the SOUND setting is still as it was left after a round", () => {
+    render(<App />);
+    click("next sound"); // ON -> OFF
+    click("PLAY");
+    quitToMenu();
+
+    expect(screen.getByText("OFF")).not.toBeNull();
+  });
+});
+
+describe("exit screen", () => {
+  it("EXIT shows the thanks screen, and BACK TO MENU returns from it", () => {
+    render(<App />);
+    click("EXIT");
+
+    expect(onMenu()).toBe(false);
+    expect(screen.getByText(/THANKS FOR/)).not.toBeNull();
+
+    click("BACK TO MENU");
+
+    expect(onMenu()).toBe(true);
+  });
+});

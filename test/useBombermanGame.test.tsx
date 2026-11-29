@@ -1,12 +1,14 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { StrictMode } from "react";
+import { StrictMode, useEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BOMB_FUSE_MS,
   DEATH_ANIM_MS,
+  EXPLOSION_MS,
   MAX_BOMBS,
   MAX_LIVES,
   RESPAWN_INVULN_MS,
+  START_BOMBS,
 } from "../src/bomberman.types";
 import type { CellType, Enemy } from "../src/bomberman.types";
 import * as blast from "../src/blast";
@@ -14,6 +16,8 @@ import * as bombPickups from "../src/bombPickups";
 import * as enemyAI from "../src/enemyAI";
 import * as sfx from "../src/sfx";
 import { BOMB_KICK_MS } from "../src/bombKick";
+import { POWERUP_KINDS } from "../src/powerUps";
+import * as roamingPowerUps from "../src/roamingPowerUps";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
 
@@ -196,18 +200,16 @@ describe("menu-selected settings", () => {
 });
 
 describe("bomb -> fuse -> detonation", () => {
-  it("clears exactly the one crate in range, decrements ammo, and reports one explosion", () => {
+  it("clears exactly the one crate in range and reports one explosion", () => {
     // spawn (1,1) with one crate one tile to the right; every other neighbour is wall
     const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
 
     const { result } = renderHook(() => useBombermanGame());
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS);
 
     pressSpace();
     expect(result.current.bombs).toHaveLength(1);
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS - 1);
 
     act(() => {
       // past the fuse, the ripple delay to reach the one crate (65ms), and the
@@ -218,9 +220,6 @@ describe("bomb -> fuse -> detonation", () => {
     expect(result.current.bombs).toHaveLength(0); // consumed
     expect(result.current.grid[1][2]).toBe("empty"); // crate cleared
     expect(result.current.explosions).toHaveLength(0); // already cleaned up by EXPLOSION_MS
-
-    // ammo is still down: detonating never hands a slot back on its own
-    expect(result.current.bombsAvailable).toBeLessThanOrEqual(MAX_BOMBS - 1);
   });
 
   it("shows the explosion while it is live, before it clears", () => {
@@ -339,7 +338,7 @@ describe("respawn invulnerability", () => {
 });
 
 describe("collecting a bomb pickup", () => {
-  it("is audible, and tops the ammo back up", () => {
+  it("is audible, and raises bomb capacity by one", () => {
     const playSfx = vi.spyOn(sfx, "playSfx");
     // A crate east of spawn to blow open, and a spur south to retreat down --
     // a bomb's own tile is in its own blast, so the player needs two tiles of
@@ -350,16 +349,15 @@ describe("collecting a bomb pickup", () => {
     ]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
-    // force that crate to yield bomb ammo -- chooseCrateDrops is covered for
+    // force that crate to yield a bomb pickup -- chooseCrateDrops is covered for
     // real in drops.test.ts; here only the collection path matters
     vi.spyOn(bombPickups, "chooseCrateDrops").mockReturnValue([{ x: 2, y: 1, kind: "bomb" }]);
 
     const { result } = renderHook(() => useBombermanGame());
-    pressSpace(); // bomb at (1,1), spending one
+    pressSpace(); // bomb at (1,1)
     pressKeyTap("ArrowDown"); // (1,2) -- still in the blast
     pressKeyTap("ArrowDown"); // (1,3) -- clear of it
-    const spent = result.current.bombsAvailable;
-    expect(spent).toBe(MAX_BOMBS - 1);
+    expect(result.current.bombCapacity).toBe(START_BOMBS);
 
     advanceGame(BOMB_FUSE_MS + 300); // detonation lays the pickup on (2,1)
     expect(result.current.pickups).toHaveLength(1);
@@ -370,8 +368,241 @@ describe("collecting a bomb pickup", () => {
     pressKeyTap("ArrowRight"); // (2,1) -- onto the pickup
 
     expect(result.current.pickups).toHaveLength(0); // consumed
-    expect(result.current.bombsAvailable).toBe(spent + 1); // and it gave the bomb back
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1); // one more bomb out at once
     expect(playSfx).toHaveBeenCalledWith("pickup"); // the bug: this used to be silent
+  });
+});
+
+describe("bomb capacity", () => {
+  // Spawn (1,1) with an open tile east and a spur south to shelter in. A bomb's
+  // own tile is in its blast, so surviving one takes two steps of clearance.
+  const capacityGrid = () =>
+    testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }]);
+
+  /** From (1,1): bomb, shelter, let it go off, then collect the pickup on (2,1) and walk back. */
+  function earnBombPickup() {
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + EXPLOSION_MS + 100);
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowRight"); // onto the pickup
+    pressKeyTap("ArrowLeft"); // back to (1,1)
+  }
+
+  function setUp() {
+    vi.mocked(makeGrid).mockReturnValue(capacityGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    // every blast lays a bomb pickup on (2,1); the real roll is covered in drops.test.ts
+    return vi.spyOn(bombPickups, "chooseCrateDrops").mockReturnValue([{ x: 2, y: 1, kind: "bomb" }]);
+  }
+
+  it("starts at one: a second bomb cannot go down while the first is ticking", () => {
+    setUp();
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.bombCapacity).toBe(START_BOMBS);
+    expect(START_BOMBS).toBe(1);
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressSpace(); // a fresh tile, so only the capacity can be what refuses this
+    expect(result.current.bombs).toHaveLength(1);
+  });
+
+  it("is never spent: a bomb gives its slot back when it goes off", () => {
+    // Its own, deeper spur: this test runs long enough for a roaming power-up
+    // to spawn and be walked over, and a BLAST one reaches two tiles -- so
+    // shelter three down, out of reach of any bomb this player can lay.
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }, { x: 1, y: 4 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+
+    // more rounds than there were ever bombs in the old ammo model
+    for (let i = 0; i < MAX_BOMBS + 2; i++) {
+      pressSpace();
+      expect(result.current.bombs).toHaveLength(1);
+      for (let step = 0; step < 3; step++) pressKeyTap("ArrowDown");
+      advanceGame(BOMB_FUSE_MS + EXPLOSION_MS + 100);
+      expect(result.current.bombs).toHaveLength(0);
+      for (let step = 0; step < 3; step++) pressKeyTap("ArrowUp");
+    }
+    expect(result.current.playerDeath).toBeNull(); // every bomb was dodged, none hit
+    expect(result.current.bombCapacity).toBe(START_BOMBS); // nothing was collected to raise it
+  });
+
+  it("a bomb pickup lets one more be out at once", () => {
+    setUp();
+    const { result } = renderHook(() => useBombermanGame());
+    earnBombPickup();
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1);
+
+    pressSpace(); // (1,1)
+    pressKeyTap("ArrowDown");
+    pressSpace(); // (1,2)
+    expect(result.current.bombs).toHaveLength(2);
+    pressKeyTap("ArrowDown");
+    pressSpace(); // (1,3): a fresh tile, so only the capacity can be what refuses this
+    expect(result.current.bombs).toHaveLength(2);
+  });
+
+  it("stops at MAX_BOMBS, and crates stop rolling pickups once it is reached", () => {
+    const chooseCrateDrops = setUp();
+    const { result } = renderHook(() => useBombermanGame());
+
+    for (let i = START_BOMBS; i < MAX_BOMBS; i++) earnBombPickup();
+    expect(result.current.bombCapacity).toBe(MAX_BOMBS);
+    // each blast went off with the board clear of pickups, so it was allowed
+    // exactly the slots left below the cap at the time: 4, 3, 2, 1
+    const expected = Array.from(
+      { length: MAX_BOMBS - START_BOMBS },
+      (_, i) => MAX_BOMBS - START_BOMBS - i
+    );
+    expect(chooseCrateDrops.mock.calls.map(([arg]) => arg.bombPickupBudget)).toEqual(expected);
+
+    earnBombPickup(); // one more pickup collected at the cap
+    expect(result.current.bombCapacity).toBe(MAX_BOMBS);
+    expect(chooseCrateDrops.mock.lastCall?.[0].bombPickupBudget).toBe(0);
+  });
+
+  it("counts bomb pickups already lying on the board against what crates may drop", () => {
+    // (3,1) is two tiles from spawn, out of a bomb's reach there, so a pickup
+    // left on it survives the next blast
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const chooseCrateDrops = vi
+      .spyOn(bombPickups, "chooseCrateDrops")
+      .mockReturnValue([{ x: 3, y: 1, kind: "bomb" }]);
+    const { result } = renderHook(() => useBombermanGame());
+
+    /** From (1,1): bomb, shelter down the spur, let it go off, come back up. */
+    function bombAndShelter() {
+      pressSpace();
+      pressKeyTap("ArrowDown");
+      pressKeyTap("ArrowDown");
+      advanceGame(BOMB_FUSE_MS + EXPLOSION_MS + 100);
+      pressKeyTap("ArrowUp");
+      pressKeyTap("ArrowUp");
+    }
+
+    bombAndShelter(); // lays a pickup on (3,1), which is left where it is
+    expect(result.current.pickups).toHaveLength(1);
+    bombAndShelter();
+
+    const budgets = chooseCrateDrops.mock.calls.map(([arg]) => arg.bombPickupBudget);
+    const slotsLeft = MAX_BOMBS - START_BOMBS;
+    expect(budgets).toEqual([slotsLeft, slotsLeft - 1]); // the waiting pickup takes one
+  });
+
+  it("is kept through a death, and only a restart resets it", () => {
+    setUp();
+    const { result } = renderHook(() => useBombermanGame());
+    earnBombPickup();
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1);
+
+    pressSpace(); // and stand on it
+    advanceGame(BOMB_FUSE_MS + 100);
+    expect(result.current.playerDeath).not.toBeNull();
+    advanceGame(DEATH_ANIM_MS);
+    expect(result.current.playerDeath).toBeNull(); // respawned
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1);
+
+    act(() => result.current.restart());
+    expect(result.current.bombCapacity).toBe(START_BOMBS);
+  });
+});
+
+describe("collecting a bomb pickup, with something landing before the next render", () => {
+  // These bugs only exist in a narrow gap: the pickup effect has run, but the
+  // component has not re-rendered yet. A bomb going off, or Space pressed, in
+  // that gap sees the game's internal lists exactly as the effect left them.
+  //
+  // To land something in that gap, the game hook is wrapped with one more
+  // effect of the test's own. React runs a component's effects in the order
+  // they are declared, so it runs after every effect of the game's -- the
+  // pickup effect included -- and before the re-render that effect asked for.
+  const late: { run: (() => void) | null } = { run: null };
+  function useGameWithLateEffect() {
+    const game = useBombermanGame();
+    useEffect(() => {
+      const run = late.run;
+      late.run = null;
+      run?.();
+    });
+    return game;
+  }
+
+  beforeEach(() => {
+    late.run = null;
+  });
+
+  /**
+   * Gets a bomb pickup onto (4,1), lays a second bomb on spawn, and walks to
+   * (3,1): beside the pickup, and two tiles from the bomb, out of its reach.
+   * Returns when that second bomb was laid, so a test can time its fuse.
+   */
+  function standBesideAPickup() {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([
+        { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 },
+        { x: 1, y: 2 }, { x: 1, y: 3 },
+      ])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    // the first blast lays the pickup, the second lays nothing
+    vi.spyOn(bombPickups, "chooseCrateDrops")
+      .mockReturnValueOnce([{ x: 4, y: 1, kind: "bomb" }])
+      .mockReturnValue([]);
+    const hook = renderHook(() => useGameWithLateEffect());
+
+    pressSpace(); // first bomb on (1,1)
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown"); // (1,3), clear of it
+    advanceGame(BOMB_FUSE_MS + EXPLOSION_MS + 100); // it goes off; the pickup lands
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowUp"); // back on (1,1)
+    pressSpace(); // second bomb, filling the only slot
+    const laidAt = Date.now();
+    pressKeyTap("ArrowRight");
+    pressKeyTap("ArrowRight"); // (3,1)
+
+    expect(hook.result.current.pickups).toEqual([expect.objectContaining({ x: 4, y: 1 })]);
+    expect(hook.result.current.bombs).toHaveLength(1);
+    expect(hook.result.current.bombCapacity).toBe(START_BOMBS);
+    return { ...hook, laidAt };
+  }
+
+  it("a bomb going off right after the pickup is collected does not put it back", () => {
+    const playSfx = vi.spyOn(sfx, "playSfx");
+    const { result, laidAt } = standBesideAPickup();
+    // to a millisecond short of the second bomb's fuse running out
+    act(() => vi.advanceTimersByTime(laidAt + BOMB_FUSE_MS - 1 - Date.now()));
+    expect(result.current.bombs).toHaveLength(1); // not gone off yet
+    playSfx.mockClear();
+
+    // the next frame -- the one that sets it off -- lands in the gap
+    late.run = () => vi.advanceTimersByTime(FRAME_MS);
+    pressKeyTap("ArrowRight"); // onto the pickup
+
+    expect(result.current.bombs).toHaveLength(0); // it really did go off in the gap
+    expect(result.current.pickups).toHaveLength(0); // and the pickup stayed collected
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1); // one pickup, one slot
+    expect(playSfx.mock.calls.filter(([cue]) => cue === "pickup")).toHaveLength(1);
+  });
+
+  it("the slot a pickup earns can be used at once, even before the next render", () => {
+    const { result } = standBesideAPickup();
+
+    // Space pressed in the gap, right after the pickup is collected
+    late.run = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: " " }));
+    pressKeyTap("ArrowRight"); // onto the pickup
+
+    expect(result.current.bombCapacity).toBe(START_BOMBS + 1);
+    expect(result.current.bombs).toHaveLength(2); // the new slot took it
   });
 });
 
@@ -430,6 +661,23 @@ describe("the heart drop", () => {
     expect(result.current.powerUpDrops.length).toBeGreaterThan(0);
   });
 
+  // Not heart-specific, but this is the deterministic kill. Every kill drops
+  // something now -- including on the roll that, under the old one-in-three
+  // chance, was the surest miss.
+  it("a killed enemy always leaves a drop, even on the unluckiest roll", () => {
+    vi.mocked(makeGrid).mockReturnValue(killGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0.999);
+
+    const { result } = renderHook(() => useBombermanGame()); // full lives: no heart in play
+    bombTheEnemy();
+
+    expect(result.current.enemies.find((e) => e.x === 2 && e.y === 1)?.state).toBe("dead");
+    const drop = result.current.powerUpDrops.find((d) => d.x === 2 && d.y === 1);
+    expect(drop).toBeDefined();
+    expect(POWERUP_KINDS).toContain(drop!.kind);
+  });
+
   it("hands a life back when walked over, and is consumed doing it", () => {
     vi.mocked(makeGrid).mockReturnValue(killGrid());
     vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
@@ -470,6 +718,90 @@ describe("the heart drop", () => {
   });
 });
 
+describe("a kill's drop never stacks on another item", () => {
+  const dropsAt = (drops: { x: number; y: number }[], x: number, y: number) =>
+    drops.filter((d) => d.x === x && d.y === y);
+
+  it("two enemies killed on one tile both drop: one where they fell, one beside it", () => {
+    // Both sealed into (2,1), whose only open neighbour is where the bomb goes,
+    // so one blast takes them together -- enemy movement does not keep enemies
+    // off each other's tiles, so this happens in real play. (1,1), on the left,
+    // is the only free tile beside it once the bomb has gone off.
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([
+        { x: 2, y: 1, fromX: 2, fromY: 1 },
+        { x: 2, y: 1, fromX: 2, fromY: 1 },
+      ])
+    );
+    const { result } = renderHook(() => useBombermanGame());
+
+    pressSpace(); // bomb on (1,1)
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown"); // (1,3), clear of it
+    advanceGame(BOMB_FUSE_MS + 200);
+    expect(result.current.enemies.filter((e) => e.state === "dying")).toHaveLength(2);
+
+    advanceGame(DEATH_ANIM_MS + 100);
+    expect(result.current.enemies.filter((e) => e.state === "dead")).toHaveLength(2);
+    expect(result.current.powerUpDrops).toHaveLength(2);
+    expect(dropsAt(result.current.powerUpDrops, 2, 1)).toHaveLength(1);
+    expect(dropsAt(result.current.powerUpDrops, 1, 1)).toHaveLength(1);
+  });
+
+  it("an enemy that finishes dying where a drop already lies drops beside it, not on top", () => {
+    // Two enemies burning on (3,1), the second a second behind the first -- as
+    // when one walks onto the drop the other left and is killed there.
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([
+        { x: 3, y: 1, fromX: 3, fromY: 1, state: "dying", dyingSince: 0 },
+        { x: 3, y: 1, fromX: 3, fromY: 1, state: "dying", dyingSince: 1000 },
+      ])
+    );
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(DEATH_ANIM_MS); // the first is retired and drops
+    const first = dropsAt(result.current.powerUpDrops, 3, 1);
+    expect(first).toHaveLength(1);
+
+    advanceGame(1000); // the second is retired on the same, occupied tile
+    expect(result.current.enemies[1].state).toBe("dead");
+    expect(dropsAt(result.current.powerUpDrops, 3, 1)).toEqual(first); // left alone
+    // (2,1), on the left, is the free tile beside it; (4,1) on the right is wall
+    expect(dropsAt(result.current.powerUpDrops, 2, 1)).toHaveLength(1);
+    expect(result.current.powerUpDrops).toHaveLength(2);
+  });
+
+  it("sidesteps past a tile beside it that is already taken", () => {
+    // (2,1), on the left, already holds a drop from an earlier kill, so the
+    // second enemy's drop has to go right instead, to (4,1)
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }, { x: 4, y: 1 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([
+        { x: 2, y: 1, fromX: 2, fromY: 1, state: "dying", dyingSince: 0 },
+        { x: 3, y: 1, fromX: 3, fromY: 1, state: "dying", dyingSince: 1000 },
+        { x: 3, y: 1, fromX: 3, fromY: 1, state: "dying", dyingSince: 1000 },
+      ])
+    );
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(DEATH_ANIM_MS); // the enemy on (2,1) drops there
+    advanceGame(1000); // the two on (3,1): one there, one past the taken (2,1)
+    expect(result.current.enemies.every((e) => e.state === "dead")).toBe(true);
+    expect(dropsAt(result.current.powerUpDrops, 2, 1)).toHaveLength(1);
+    expect(dropsAt(result.current.powerUpDrops, 3, 1)).toHaveLength(1);
+    expect(dropsAt(result.current.powerUpDrops, 4, 1)).toHaveLength(1);
+    expect(result.current.powerUpDrops).toHaveLength(3);
+  });
+});
+
 describe("pause", () => {
   it("blocks movement and bomb placement while paused", () => {
     const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]);
@@ -484,7 +816,6 @@ describe("pause", () => {
 
     pressSpace();
     expect(result.current.bombs).toHaveLength(0); // never placed
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS);
   });
 
   it("resumes movement and bombing once unpaused", () => {
@@ -638,7 +969,7 @@ describe("restart", () => {
     // The stale bomb was dropped from bombsRef, so the tick found nothing ready.
     expect(computeBlastSpy).not.toHaveBeenCalled();
     expect(result.current.bombs).toHaveLength(0);
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS);
+    expect(result.current.bombCapacity).toBe(START_BOMBS);
     // and the freshly generated board is intact -- no crate resurrected
     expect(result.current.grid).toEqual(freshGrid);
     expect(result.current.grid[1][2]).toBe("wall");
@@ -826,21 +1157,49 @@ describe("roaming power-ups", () => {
     }
   });
 
+  /**
+   * Three tiles in a row, so that with the player on one end and something
+   * else on the other, (2,1) is the only tile left for a drop. Were the other
+   * end not counted as occupied, it would be a candidate too.
+   */
+  const threeTiles = () => testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
+
   it("never spawns on top of a live bomb", () => {
-    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeGrid).mockReturnValue(threeTiles());
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const chooseRoamingTile = vi.spyOn(roamingPowerUps, "chooseRoamingTile");
     const { result } = renderHook(() => useBombermanGame());
 
-    // keep a bomb on the board across a spawn by re-laying one as they detonate
-    for (let i = 0; i < 12; i++) {
-      if (result.current.bombs.length === 0 && result.current.bombsAvailable > 0) pressSpace();
-      advanceGame(ROAMING_POWERUP_MS);
-      const drop = result.current.powerUpDrops.at(-1);
-      if (!drop) continue;
-      for (const b of result.current.bombs) {
-        expect(b.x === drop.x && b.y === drop.y).toBe(false);
-      }
-    }
+    // laid less than a fuse before the first spawn, so it is still ticking then
+    const LEAD_MS = BOMB_FUSE_MS - 500;
+    advanceGame(ROAMING_POWERUP_MS - LEAD_MS);
+    pressSpace(); // bomb on (1,1)
+    pressKeyTap("ArrowRight");
+    pressKeyTap("ArrowRight"); // (3,1): out of its one-tile reach
+    expect(result.current.powerUpDrops).toHaveLength(0);
+
+    advanceGame(LEAD_MS); // the spawn lands; the bomb has not gone off yet
+    expect(result.current.bombs).toEqual([expect.objectContaining({ x: 1, y: 1 })]);
+    expect(chooseRoamingTile.mock.lastCall?.[0].blocked).toContainEqual({ x: 1, y: 1 });
+    expect(result.current.powerUpDrops).toEqual([expect.objectContaining({ x: 2, y: 1 })]);
+  });
+
+  it("never spawns on top of an enemy still burning on its tile", () => {
+    vi.mocked(makeGrid).mockReturnValue(threeTiles());
+    // Starts mid-death, as if killed a second before the first spawn: it is
+    // still on (3,1) when the drop appears, and about to leave its own drop there.
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([
+        { x: 3, y: 1, fromX: 3, fromY: 1, state: "dying", dyingSince: ROAMING_POWERUP_MS - 1000 },
+      ])
+    );
+    const chooseRoamingTile = vi.spyOn(roamingPowerUps, "chooseRoamingTile");
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS);
+    expect(result.current.enemies[0].state).toBe("dying"); // still burning at the spawn
+    expect(chooseRoamingTile.mock.lastCall?.[0].blocked).toContainEqual({ x: 3, y: 1 });
+    expect(result.current.powerUpDrops).toEqual([expect.objectContaining({ x: 2, y: 1 })]);
   });
 
   it("never spawns on top of a live enemy", () => {
@@ -1017,17 +1376,3 @@ describe("the power-up countdown", () => {
   });
 });
 
-describe("soft-lock rescue", () => {
-  it("does nothing while the player still has ammo, bombs ticking, or a pickup waiting", () => {
-    const grid = testGrid([{ x: 1, y: 1 }]);
-    vi.mocked(makeGrid).mockReturnValue(grid);
-    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
-
-    const { result } = renderHook(() => useBombermanGame());
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS);
-
-    act(() => vi.advanceTimersByTime(10000)); // well past the rescue delay
-    expect(result.current.rescueNotice).toBeNull();
-    expect(result.current.bombsAvailable).toBe(MAX_BOMBS); // untouched
-  });
-});

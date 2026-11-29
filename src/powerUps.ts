@@ -5,6 +5,7 @@ import {
   PIERCE_BLAST_CRATES,
   PIERCE_BLAST_RANGE,
 } from "./bomberman.types";
+import type { Pos } from "./bomberman.types";
 import { pickRandom } from "./randomPick";
 
 // ---------------------------------------------------------------------------
@@ -35,9 +36,6 @@ export const POWERUP_KINDS: readonly PowerUpKind[] = [
 /** How long a drop waits to be collected, and how long its effect then lasts. */
 export const POWERUP_MS = 30000;
 
-/** Odds that a dead enemy leaves something behind. */
-export const ENEMY_DROP_CHANCE = 1 / 3;
-
 export const POWERUP_LABEL: Record<PowerUpKind, string> = {
   invincible: "SHIELD",
   pierce: "BLAST",
@@ -60,12 +58,58 @@ export type PowerUpDrop = {
 export type ActivePowerUp = { kind: PowerUpKind; expiresAt: number };
 
 /**
- * Rolls for what (if anything) a dying enemy leaves behind: a 1-in-3 chance of a
- * drop, then an even pick between the kinds. `roll` is injectable for testing.
+ * Picks the power-up a killed enemy leaves behind. Every kill drops one --
+ * there is no miss -- as an even pick between the timed kinds. (A heart, when
+ * it lands, replaces this; see rollHeartDrop.) `roll` is injectable for testing.
  */
-export function rollEnemyDrop(roll: () => number = Math.random): PowerUpKind | null {
-  if (roll() >= ENEMY_DROP_CHANCE) return null;
+export function rollEnemyDrop(roll: () => number = Math.random): PowerUpKind {
   return pickRandom(POWERUP_KINDS, roll);
+}
+
+/**
+ * Where a drop goes instead when the tile its enemy fell on is taken: the
+ * neighbouring tiles, tried in this order -- left, right, up, down.
+ */
+const DROP_SIDESTEPS: readonly { dx: number; dy: number }[] = [
+  { dx: -1, dy: 0 },
+  { dx: 1, dy: 0 },
+  { dx: 0, dy: -1 },
+  { dx: 0, dy: 1 },
+];
+
+/**
+ * Decides where each enemy that has just finished dying leaves its drop.
+ *
+ * A tile holds one thing, so nothing is ever stacked: a drop goes on the tile
+ * its enemy fell on if that is free, and otherwise on the first free tile
+ * beside it (left, right, up, down). That tile can be taken by a power-up, a
+ * bomb pickup, a bomb, or the drop of another enemy placed earlier in this same
+ * sweep -- enemies can share a tile, and one blast kills them together, so the
+ * first one listed drops where they fell and the next one beside it.
+ *
+ * Free means open floor (`isOpenFloor`: no wall, no crate) with nothing on it.
+ * Only when the enemy's own tile and all four beside it are taken does a drop
+ * go missing, since a tile further away would no longer read as that enemy's.
+ */
+export function placeDeathDrops<T extends Pos>(
+  fallen: readonly T[],
+  occupied: readonly Pos[],
+  isOpenFloor: (x: number, y: number) => boolean
+): { enemy: T; x: number; y: number }[] {
+  const taken = new Set(occupied.map((p) => `${p.x},${p.y}`));
+  const isFree = (p: Pos) => isOpenFloor(p.x, p.y) && !taken.has(`${p.x},${p.y}`);
+  const placed: { enemy: T; x: number; y: number }[] = [];
+  for (const enemy of fallen) {
+    const candidates = [
+      { x: enemy.x, y: enemy.y },
+      ...DROP_SIDESTEPS.map((s) => ({ x: enemy.x + s.dx, y: enemy.y + s.dy })),
+    ];
+    const spot = candidates.find(isFree);
+    if (!spot) continue;
+    taken.add(`${spot.x},${spot.y}`);
+    placed.push({ enemy, x: spot.x, y: spot.y });
+  }
+  return placed;
 }
 
 /**

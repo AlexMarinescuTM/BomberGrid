@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import "@fontsource/press-start-2p";
 import {
@@ -8,7 +9,6 @@ import {
 } from "./gameSettings";
 import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
-  FOOTER_H,
   FRAME_GAP,
   FRAME_PADDING,
   SCREEN_HEIGHT,
@@ -39,17 +39,76 @@ function primaryButtonStyle(): CSSProperties {
   };
 }
 
-function dangerButtonStyle(): CSSProperties {
+/** The quieter, panel-coloured button, lettered in `color`. */
+function panelButtonStyle(color: string): CSSProperties {
   return {
     ...primaryButtonStyle(),
     background: PAL.panel,
-    color: PAL.red,
+    color,
     boxShadow: [
       `inset 0 0 0 1px ${PAL.ink}`,
       `inset 3px 3px 0 ${PAL.panelHi}`,
       `inset -3px -3px 0 ${PAL.panelLo}`,
     ].join(", "),
   };
+}
+
+/** What the CONTROLS screen lists: each action, and the keys that do it. */
+const CONTROLS: readonly { action: string; keys: string }[] = [
+  { action: "MOVE", keys: "ARROWS / WASD" },
+  { action: "BOMB", keys: "SPACE" },
+  { action: "PAUSE", keys: "P" },
+  { action: "QUIT TO MENU", keys: "ESC" },
+];
+
+/** The controls list, standing in for the menu's buttons until BACK is pressed. */
+function ControlsPanel({ onBack }: { onBack: () => void }) {
+  // Escape backs out too, the way it backs out of everything in the game
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      onBack();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onBack]);
+
+  return (
+    <>
+      <h2
+        style={{
+          fontSize: 12,
+          letterSpacing: 2,
+          margin: "0 0 4px",
+          textAlign: "center",
+          color: PAL.gold,
+          textShadow: `2px 2px 0 ${PAL.ink}`,
+        }}
+      >
+        CONTROLS
+      </h2>
+      {CONTROLS.map(({ action, keys }) => (
+        <div
+          key={action}
+          style={{
+            ...panelStyle(),
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            padding: "12px 14px",
+            gap: 12,
+          }}
+        >
+          <span style={{ fontSize: 9, color: PAL.uiDim, letterSpacing: 1 }}>{action}</span>
+          <span style={{ fontSize: 10, color: PAL.gold }}>{keys}</span>
+        </div>
+      ))}
+      <button onClick={withClick(onBack)} style={primaryButtonStyle()}>
+        BACK
+      </button>
+    </>
+  );
 }
 
 /** One settings row: a label on the left, and a "< VALUE >" cycle-picker on the right. */
@@ -148,6 +207,8 @@ export default function Menu({
 }) {
   const gridConfig = GRID_SIZES[settings.gridSize];
   const difficulty = DIFFICULTIES[settings.difficulty];
+  // the controls list takes the buttons' place, under the same title
+  const [showControls, setShowControls] = useState(false);
 
   return (
     <div
@@ -200,64 +261,65 @@ export default function Menu({
           maxWidth: 420,
         }}
       >
-        <button onClick={withClick(onPlay)} style={primaryButtonStyle()}>
-          PLAY
-        </button>
+        {showControls ? (
+          <ControlsPanel onBack={() => setShowControls(false)} />
+        ) : (
+          <>
+            <button onClick={withClick(onPlay)} style={primaryButtonStyle()}>
+              PLAY
+            </button>
 
-        <CyclePicker
-          label="GRID SIZE"
-          value={gridConfig.label}
-          onCycle={(dir) =>
-            onChangeSettings({
-              ...settings,
-              gridSize: cycle<GridSizeId>(GRID_SIZE_IDS, settings.gridSize, dir),
-            })
-          }
-        />
+            <CyclePicker
+              label="GRID SIZE"
+              value={gridConfig.label}
+              onCycle={(dir) =>
+                onChangeSettings({
+                  ...settings,
+                  gridSize: cycle<GridSizeId>(GRID_SIZE_IDS, settings.gridSize, dir),
+                })
+              }
+            />
 
-        <CyclePicker
-          label="DIFFICULTY"
-          value={difficulty.label}
-          onCycle={(dir) =>
-            onChangeSettings({
-              ...settings,
-              difficulty: cycle<DifficultyId>(DIFFICULTY_IDS, settings.difficulty, dir),
-            })
-          }
-        />
+            <CyclePicker
+              label="DIFFICULTY"
+              value={difficulty.label}
+              onCycle={(dir) =>
+                onChangeSettings({
+                  ...settings,
+                  difficulty: cycle<DifficultyId>(DIFFICULTY_IDS, settings.difficulty, dir),
+                })
+              }
+            />
 
-        {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
-            matter for a two-state toggle, so onCycle ignores it. CyclePicker's
-            own click-sound wrapper fires before this runs, which is why
-            turning SOUND off still gets an audible click but turning it back
-            on doesn't (soundEnabled is still false at that exact moment) -- a
-            minor, harmless asymmetry rather than something worth a bespoke
-            component to avoid. */}
-        <CyclePicker
-          label="SOUND"
-          value={audioSettings.soundEnabled ? "ON" : "OFF"}
-          onCycle={() => {
-            const next = !audioSettings.soundEnabled;
-            setSoundEnabled(next);
-            onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
-          }}
-        />
+            {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
+                matter for a two-state toggle, so onCycle ignores it. CyclePicker's
+                own click-sound wrapper fires before this runs, which is why
+                turning SOUND off still gets an audible click but turning it back
+                on doesn't (soundEnabled is still false at that exact moment) -- a
+                minor, harmless asymmetry rather than something worth a bespoke
+                component to avoid. */}
+            <CyclePicker
+              label="SOUND"
+              value={audioSettings.soundEnabled ? "ON" : "OFF"}
+              onCycle={() => {
+                const next = !audioSettings.soundEnabled;
+                setSoundEnabled(next);
+                onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
+              }}
+            />
 
-        <button onClick={withClick(onExit)} style={dangerButtonStyle()}>
-          EXIT
-        </button>
-      </div>
+            <button
+              onClick={withClick(() => setShowControls(true))}
+              style={panelButtonStyle(PAL.ui)}
+            >
+              CONTROLS
+            </button>
 
-      <div
-        style={{
-          fontSize: 8,
-          height: FOOTER_H,
-          lineHeight: `${FOOTER_H}px`,
-          color: PAL.uiDim,
-          textAlign: "center",
-        }}
-      >
-        ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB
+            <button onClick={withClick(onExit)} style={panelButtonStyle(PAL.red)}>
+              EXIT
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

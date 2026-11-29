@@ -14,6 +14,7 @@ import {
   applyPowerUp,
   blastShapeFor,
   hasPowerUp,
+  placeDeathDrops,
   rollEnemyDrop,
   rollHeartDrop,
   secondsLeft,
@@ -163,5 +164,62 @@ describe("the heart is not in the random drop pool", () => {
     for (const r of [0, 0.1, 0.32, 0.33, 0.5, 0.99]) {
       expect(rollEnemyDrop(() => r)).not.toBe("heart");
     }
+  });
+});
+
+describe("placeDeathDrops", () => {
+  const en = (id: number, x: number, y: number) => ({ id, x, y });
+  const tiles = (placed: { x: number; y: number }[]) => placed.map((p) => `${p.x},${p.y}`);
+  /** Open floor everywhere, as far as these tests need. */
+  const allOpen = () => true;
+  /** Open floor only on the tiles listed; everything else is wall or crate. */
+  const openOnly = (...open: string[]) => (x: number, y: number) => open.includes(`${x},${y}`);
+
+  it("each enemy drops where it fell when that tile is free", () => {
+    const fallen = [en(0, 1, 1), en(1, 3, 1)];
+    const placed = placeDeathDrops(fallen, [], allOpen);
+    expect(placed.map((p) => p.enemy)).toEqual(fallen);
+    expect(tiles(placed)).toEqual(["1,1", "3,1"]);
+  });
+
+  it("two enemies falling on one tile both drop: the first there, the second beside it", () => {
+    const placed = placeDeathDrops([en(0, 5, 5), en(1, 5, 5)], [], allOpen);
+    expect(placed.map((p) => p.enemy.id)).toEqual([0, 1]);
+    expect(tiles(placed)).toEqual(["5,5", "4,5"]); // left is tried first
+  });
+
+  it("tries the neighbours left, right, up, down -- in that order", () => {
+    const one = [en(0, 5, 5)];
+    const own = { x: 5, y: 5 };
+    expect(tiles(placeDeathDrops(one, [own], allOpen))).toEqual(["4,5"]);
+    expect(tiles(placeDeathDrops(one, [own, { x: 4, y: 5 }], allOpen))).toEqual(["6,5"]);
+    expect(
+      tiles(placeDeathDrops(one, [own, { x: 4, y: 5 }, { x: 6, y: 5 }], allOpen))
+    ).toEqual(["5,4"]);
+    expect(
+      tiles(placeDeathDrops(one, [own, { x: 4, y: 5 }, { x: 6, y: 5 }, { x: 5, y: 4 }], allOpen))
+    ).toEqual(["5,6"]);
+  });
+
+  it("never sidesteps into a wall or a crate", () => {
+    // only (5,5) itself and the tile below it are open floor
+    const placed = placeDeathDrops([en(0, 5, 5), en(1, 5, 5)], [], openOnly("5,5", "5,6"));
+    expect(tiles(placed)).toEqual(["5,5", "5,6"]);
+  });
+
+  it("an enemy that fell where something already lies drops beside it, never on top", () => {
+    const placed = placeDeathDrops([en(0, 2, 1)], [{ x: 2, y: 1 }], openOnly("1,1", "2,1", "3,1"));
+    expect(tiles(placed)).toEqual(["1,1"]);
+  });
+
+  it("three on one tile fill it and then the free tiles beside it, one each", () => {
+    const placed = placeDeathDrops([en(0, 5, 5), en(1, 5, 5), en(2, 5, 5)], [], allOpen);
+    expect(tiles(placed)).toEqual(["5,5", "4,5", "6,5"]);
+  });
+
+  it("a drop goes missing only when its tile and all four beside it are taken", () => {
+    const boxedIn = openOnly("2,1", "1,1", "3,1"); // up and down are walls
+    const occupied = [{ x: 2, y: 1 }, { x: 1, y: 1 }, { x: 3, y: 1 }];
+    expect(placeDeathDrops([en(0, 2, 1)], occupied, boxedIn)).toEqual([]);
   });
 });

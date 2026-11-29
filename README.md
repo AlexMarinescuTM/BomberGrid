@@ -15,7 +15,7 @@ npm run dev
 
 `npm run dev` starts the Vite dev server and prints a local URL (typically `http://localhost:5173`) — open it in a browser to play.
 
-**Controls:** Arrow keys / WASD to move, Space to place a bomb.
+**Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, Esc to quit to the menu. The same list is under CONTROLS in the main menu.
 
 ## Other commands
 

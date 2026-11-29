@@ -4,7 +4,7 @@ import { POWERUP_KINDS } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
 import { pickRandom } from "./randomPick";
 
-/** What a destroyed crate left behind: a spare bomb, or one of the power-ups. */
+/** What a destroyed crate left behind: a bomb pickup, or one of the power-ups. */
 export type CrateDropKind = "bomb" | PowerUpKind;
 export type CrateDrop = { x: number; y: number; kind: CrateDropKind };
 
@@ -14,57 +14,48 @@ export const CRATE_POWERUP_CHANCE = CRATE_DROP_CHANCE - BOMB_PICKUP_CHANCE;
 /**
  * Decides what a blast shakes out of the crates it destroys.
  *
- * Each crate gets ONE roll, partitioned: bomb ammo, then a power-up, then
- * nothing. That single roll is the whole point -- 33% is the rate for the
- * entire set of drops, not per item. Rolling each item separately would
- * compound (three items at 33% each is a 70% chance of *something*), and a
- * crate is a single tile that can only hold a single thing anyway.
+ * Each crate gets ONE roll, partitioned: bomb pickup, then a power-up, then
+ * nothing. That single roll is the whole point -- below the bomb cap, 33% is
+ * the rate for the entire set of drops, not per item. Rolling each item
+ * separately would compound (three items at 33% each is a 70% chance of
+ * *something*), and a crate is a single tile that can only hold a single thing
+ * anyway.
  *
- * Ammo and power-ups split that roll evenly, which makes a spare bomb the single
- * most common individual drop (16.7%, against 5.6% for any one power-up) -- the
- * bias is deliberate, because running dry is a fail state whereas missing a
- * power-up is only a missed opportunity. CRATE_BOMB_SHARE is the dial.
- *
- * On top of that there is a pity rule: if the player has no bombs left and
- * nothing left to collect, a blast that breaks at least one crate is guaranteed
- * to yield a *bomb* specifically -- a power-up would not get them unstuck.
- *
- * A blast that breaks no crate yields nothing at all, even when the player is
- * out of bombs. That case can strand them, which is what the soft-lock rescue in
- * the game hook exists to catch.
+ * A bomb pickup raises how many bombs the player can have out at once, by one,
+ * up to the cap. `bombPickupBudget` is how many more can still do anything:
+ * the slots left below the cap, less the bomb pickups already lying on the
+ * board waiting to fill them. Each bomb pickup this blast drops spends one, so
+ * a single big blast can never shake out more than there are slots left. Once
+ * the budget is spent, the bomb share of the roll yields nothing -- the same
+ * way a heart is not in the pool at full health. The share does not pass to
+ * the power-ups, so their odds stay what they always were, which halves a
+ * crate's overall drop rate (to CRATE_POWERUP_CHANCE) at the cap.
+ * CRATE_BOMB_SHARE is the dial.
  *
  * `roll` is injectable so the behaviour can be tested deterministically.
  */
 export function chooseCrateDrops({
   brickCells,
-  survivingPickupCount,
-  bombsAvailable,
+  bombPickupBudget,
   roll = Math.random,
 }: {
   brickCells: readonly Pos[];
-  survivingPickupCount: number;
-  bombsAvailable: number;
+  bombPickupBudget: number;
   roll?: () => number;
 }): CrateDrop[] {
   const drops: CrateDrop[] = [];
+  let budget = bombPickupBudget;
 
   for (const c of brickCells) {
     const r = roll();
     if (r < BOMB_PICKUP_CHANCE) {
-      drops.push({ x: c.x, y: c.y, kind: "bomb" });
+      if (budget > 0) {
+        drops.push({ x: c.x, y: c.y, kind: "bomb" });
+        budget -= 1;
+      }
     } else if (r < BOMB_PICKUP_CHANCE + CRATE_POWERUP_CHANCE) {
       drops.push({ x: c.x, y: c.y, kind: pickRandom(POWERUP_KINDS, roll) });
     }
-  }
-
-  const wouldBeStranded = bombsAvailable === 0 && survivingPickupCount === 0;
-  if (wouldBeStranded && !drops.some((d) => d.kind === "bomb") && brickCells.length > 0) {
-    const pick = pickRandom(brickCells, roll);
-    // that crate may already have rolled a power-up; the bomb takes the tile,
-    // since being able to move at all beats any power-up
-    const clash = drops.findIndex((d) => d.x === pick.x && d.y === pick.y);
-    if (clash >= 0) drops.splice(clash, 1);
-    drops.push({ x: pick.x, y: pick.y, kind: "bomb" });
   }
 
   return drops;

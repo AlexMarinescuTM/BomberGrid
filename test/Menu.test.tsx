@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Menu from "../src/Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
@@ -99,5 +99,67 @@ describe("the SOUND toggle", () => {
     const { onChangeAudioSettings } = renderMenu();
     fireEvent.click(screen.getByLabelText("previous sound")); // "previous", not "next" -- still just flips
     expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: false });
+  });
+});
+
+describe("controls", () => {
+  it("the menu itself no longer carries the controls line", () => {
+    renderMenu();
+    expect(screen.queryByText(/SPACE - BOMB/)).toBeNull();
+    expect(screen.queryByText(/ARROWS/)).toBeNull();
+  });
+
+  it("CONTROLS opens the list of keys in place of the menu's buttons", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+
+    const rows: [string, string][] = [
+      ["MOVE", "ARROWS / WASD"],
+      ["BOMB", "SPACE"],
+      ["PAUSE", "P"],
+      ["QUIT TO MENU", "ESC"],
+    ];
+    for (const [action, keys] of rows) {
+      // the action and its keys share one row
+      const row = screen.getByText(action).parentElement!;
+      expect(row.textContent).toBe(action + keys);
+    }
+    expect(screen.queryByText("PLAY")).toBeNull();
+    expect(screen.getByText("BOMBER GRID")).not.toBeNull(); // under the same title
+  });
+
+  it("BACK returns to the menu", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    fireEvent.click(screen.getByText("BACK"));
+    expect(screen.getByText("PLAY")).not.toBeNull();
+    expect(screen.queryByText("ARROWS / WASD")).toBeNull();
+  });
+
+  it("Escape returns to the menu too", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(screen.getByText("PLAY")).not.toBeNull();
+  });
+
+  it("CONTROLS and BACK click and unlock audio like every other button", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    fireEvent.click(screen.getByText("BACK"));
+    expect(playSfx).toHaveBeenCalledTimes(2);
+    expect(playSfx).toHaveBeenCalledWith("click");
+    expect(unlockAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it("opening the controls changes no setting and starts nothing", () => {
+    const { onChangeSettings, onPlay, onExit } = renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    fireEvent.click(screen.getByText("BACK"));
+    expect(onChangeSettings).not.toHaveBeenCalled();
+    expect(onPlay).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
   });
 });
