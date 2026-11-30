@@ -57,8 +57,12 @@ export const BOARD_MAX_H =
   // title | hud | strip | board | footer -- four gaps between the five rows
   FRAME_GAP * 4;
 
-/** The sprite art is 16x16; drawn at a whole multiple of that, every pixel stays square. */
-const SPRITE_UNIT = 16;
+/**
+ * Sprites are drawn at a whole multiple of 32px, because everything that stands
+ * on the board is 32x32 art: at a whole multiple every pixel stays square.
+ * (Every grid size today lands on exactly 32, so the art is shown 1:1.)
+ */
+const SPRITE_UNIT = 32;
 
 /**
  * Tile size for a grid, chosen so the whole board fits the fixed board area.
@@ -74,9 +78,9 @@ export function cellSizeFor(gridSize: GridSizeId): number {
 }
 
 /**
- * How large to draw a 16x16 sprite in a tile of `cell` pixels: the biggest
- * whole multiple of the art's own 16px grid that still fits. Whole multiples
- * only -- a sprite drawn at 1.4x would resample the pixel art into mush.
+ * How large to draw a sprite in a tile of `cell` pixels: the biggest whole
+ * multiple of SPRITE_UNIT that still fits. Whole multiples only -- a sprite
+ * drawn at 1.4x would resample the pixel art into mush.
  */
 export function spritePxFor(cell: number): number {
   return Math.max(SPRITE_UNIT, Math.floor(cell / SPRITE_UNIT) * SPRITE_UNIT);

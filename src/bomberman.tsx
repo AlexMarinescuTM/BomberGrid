@@ -30,24 +30,29 @@ import type { CrateBreak } from "./crateBreaks";
 import { POWERUP_LABEL, secondsLeft } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
 import {
-  BLAST_ICON_COLORS,
+  BLAST_COLORS,
   BLAST_ICON_SPRITE,
+  BLAST_SPRITE,
   BOMB_COLORS,
   BOMB_COLORS_DIM,
   BOMB_FUSE_FRAMES,
-  BOMB_SPRITE,
+  BOMB_ICON_SPRITE,
   BOOT_COLORS,
+  BOOT_ICON_SPRITE,
   BOOT_SPRITE,
   STAR_COLORS,
   SOUND_OFF_COLORS,
   SOUND_OFF_SPRITE,
+  STAR_ICON_SPRITE,
   STAR_SPRITE,
   ENEMY_COLORS,
+  ENEMY_ICON_COLORS,
+  ENEMY_ICON_SPRITE,
   ENEMY_IDLE_FRAMES,
   ENEMY_IDLE_MS,
-  ENEMY_SPRITE,
   HEART_COLORS,
   HEART_COLORS_DIM,
+  HEART_DROP_SPRITE,
   HEART_SPRITE,
   PAL,
   PICKUP_COLORS,
@@ -64,10 +69,10 @@ import {
 } from "./pixelArt";
 import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
 
-// Entity sprites are drawn at a whole multiple of their 16px art grid so every
-// pixel lands on a whole screen pixel, and centred in the tile by an inset that
-// is itself a whole number -- see spritePxFor and cellSizeFor in layout.ts,
-// which is where the tile size for each grid comes from.
+// Everything standing on the board is 32x32 art, drawn at a whole multiple of
+// that so every pixel lands on a whole screen pixel, and centred in the tile by
+// an inset that is itself a whole number -- see spritePxFor and cellSizeFor in
+// layout.ts, which is where the tile size for each grid comes from.
 
 // Hard-banded fireball -- concentric rings with no soft falloff anywhere.
 const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
@@ -123,17 +128,23 @@ function overlayButtonStyle(kind: "primary" | "secondary"): React.CSSProperties 
   };
 }
 
+// Each power-up has two drawings: `rows`, the 32x32 drop on the board (drawn
+// 1:1 at 32px), and `icon`, the 16x16 version for the header strip (1:1 at
+// 16px) -- the board art would break up shrunk to that size.
 const POWERUP_ART: Record<
   PowerUpKind,
-  { rows: readonly string[]; palette: Record<string, string>; glow: string }
+  {
+    rows: readonly string[];
+    icon: readonly string[];
+    palette: Record<string, string>;
+    glow: string;
+  }
 > = {
-  invincible: { rows: STAR_SPRITE, palette: STAR_COLORS, glow: PAL.gold },
-  pierce: { rows: BLAST_ICON_SPRITE, palette: BLAST_ICON_COLORS, glow: PAL.fire2 },
-  kick: { rows: BOOT_SPRITE, palette: BOOT_COLORS, glow: PAL.cyan },
-  // The same heart the HUD draws, so what drops is visibly the thing you are
-  // short of. It's 8x8 against the others' 16x16, which only means chunkier
-  // pixels at the same drawn size -- PixelSprite scales by viewBox.
-  heart: { rows: HEART_SPRITE, palette: HEART_COLORS, glow: PAL.red },
+  invincible: { rows: STAR_SPRITE, icon: STAR_ICON_SPRITE, palette: STAR_COLORS, glow: PAL.gold },
+  pierce: { rows: BLAST_SPRITE, icon: BLAST_ICON_SPRITE, palette: BLAST_COLORS, glow: PAL.fire2 },
+  kick: { rows: BOOT_SPRITE, icon: BOOT_ICON_SPRITE, palette: BOOT_COLORS, glow: PAL.cyan },
+  // The same heart the HUD draws, so what drops is visibly the thing you are short of.
+  heart: { rows: HEART_DROP_SPRITE, icon: HEART_SPRITE, palette: HEART_COLORS, glow: PAL.red },
 };
 
 /** One header slot: an icon, a label and the seconds ticking down beside it. */
@@ -162,7 +173,7 @@ function PowerUpChip({
         animation: urgent ? "px-urgent 400ms steps(2) infinite alternate" : undefined,
       }}
     >
-      <PixelSprite rows={art.rows} palette={art.palette} size={14} />
+      <PixelSprite rows={art.icon} palette={art.palette} size={16} />
       <span style={{ color: active ? art.glow : PAL.uiDim }}>
         {active ? POWERUP_LABEL[kind] : "DROP"}
       </span>
@@ -459,15 +470,15 @@ export default function Bomberman({
           {Array.from({ length: bombCapacity }).map((_, i) => (
             <PixelSprite
               key={i}
-              rows={BOMB_SPRITE}
+              rows={BOMB_ICON_SPRITE}
               palette={i < bombCapacity - bombs.length ? BOMB_COLORS : BOMB_COLORS_DIM}
-              size={18}
+              size={16}
             />
           ))}
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8, marginLeft: "auto" }}>
-          <PixelSprite rows={ENEMY_SPRITE} palette={ENEMY_COLORS} size={18} />
+          <PixelSprite rows={ENEMY_ICON_SPRITE} palette={ENEMY_ICON_COLORS} size={16} />
           <span>{enemies.filter((e) => e.state === "alive").length}</span>
         </div>
 
