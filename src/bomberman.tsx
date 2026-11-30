@@ -45,11 +45,9 @@ import {
   SOUND_OFF_SPRITE,
   STAR_ICON_SPRITE,
   STAR_SPRITE,
-  ENEMY_COLORS,
+  ENEMY_ART,
   ENEMY_ICON_COLORS,
   ENEMY_ICON_SPRITE,
-  ENEMY_IDLE_FRAMES,
-  ENEMY_IDLE_MS,
   HEART_COLORS,
   HEART_COLORS_DIM,
   HEART_DROP_SPRITE,
@@ -309,7 +307,6 @@ export default function Bomberman({
     respawnKey,
     roundKey,
     restart,
-    enemyMoveMs,
     paused,
     setPaused,
   } = useBombermanGame(settings);
@@ -688,6 +685,10 @@ export default function Bomberman({
           .filter((e) => e.state !== "dead")
           .map((e) => {
             const burning = e.state === "dying";
+            const art = ENEMY_ART[e.kind];
+            // a ghost passing through a crate is drawn see-through, so it reads
+            // as inside the box rather than standing on top of it
+            const phasing = grid[e.y]?.[e.x] === "brick";
             return (
               // keyed by round as well as id: enemy ids repeat every round, so
               // without this the reused DOM node would glide from last round's
@@ -700,19 +701,22 @@ export default function Bomberman({
                     top: e.y * cell + spriteInset,
                     zIndex: 3,
                     transformOrigin: "50% 100%",
+                    // each enemy glides over its own step length: the types walk
+                    // at different paces, and a ghost slows inside a crate
                     transition: burning
                       ? "none"
-                      : `left ${enemyMoveMs}ms linear, top ${enemyMoveMs}ms linear`,
+                      : `left ${e.moveMs}ms linear, top ${e.moveMs}ms linear, opacity ${e.moveMs}ms steps(2)`,
+                    opacity: phasing ? 0.55 : 1,
                     animation: burning
                       ? `px-incinerate ${DEATH_ANIM_MS}ms steps(10) forwards`
                       : undefined,
                   }}
                 >
                   <AnimatedPixelSprite
-                    frames={ENEMY_IDLE_FRAMES}
-                    palette={ENEMY_COLORS}
+                    frames={art.frames}
+                    palette={art.palette}
                     size={spritePx}
-                    durationMs={ENEMY_IDLE_MS}
+                    durationMs={art.idleMs}
                     paused={burning}
                   />
                 </div>

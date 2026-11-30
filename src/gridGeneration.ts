@@ -1,5 +1,6 @@
 import { COLS, ROWS } from "./bomberman.types";
 import type { CellType, Pos, Enemy } from "./bomberman.types";
+import type { EnemyKind } from "./enemyKinds";
 
 /**
  * Builds a procedurally generated board of the given size. `cols`/`rows`
@@ -70,13 +71,20 @@ export function nearestEmptyCell(grid: CellType[][], from: Pos): Pos {
  * Spawns up to four enemies at fixed points around the board: the three
  * original corners (top-right, bottom-left, bottom-right -- top-left is
  * always the player's), plus the centre for a difficulty that wants a fourth.
- * `count` below 3 just takes the first that many, so "easy" drops the
- * bottom-right enemy rather than picking arbitrarily.
+ * One enemy per entry in `kinds`, in that order, so fewer than three just
+ * takes the first spots -- "easy" drops the bottom-right enemy rather than
+ * picking arbitrarily.
  *
  * Sized off `grid` itself rather than the fixed COLS/ROWS constants, so it
  * works for whatever board dimensions `makeGrid` was actually called with.
+ *
+ * Their step clocks start unset (0); the game arms them against the real
+ * clock when the round starts -- see armEnemies in useBombermanGame.
  */
-export function makeEnemies(grid: CellType[][], count: number = 3): Enemy[] {
+export function makeEnemies(
+  grid: CellType[][],
+  kinds: readonly EnemyKind[] = ["slime", "slime", "slime"]
+): Enemy[] {
   const cols = grid[0]?.length ?? COLS;
   const rows = grid.length || ROWS;
   const spots = [
@@ -84,19 +92,22 @@ export function makeEnemies(grid: CellType[][], count: number = 3): Enemy[] {
     { x: 1, y: rows - 2 },
     { x: cols - 2, y: rows - 2 },
     { x: Math.floor(cols / 2), y: Math.floor(rows / 2) },
-  ].slice(0, Math.max(0, count));
+  ].slice(0, kinds.length);
 
   return spots.map((p, i) => {
     const safe = nearestEmptyCell(grid, p);
     return {
       ...safe,
       id: i,
+      kind: kinds[i],
       state: "alive" as const,
       dyingSince: null,
       facing: null,
       fromX: safe.x,
       fromY: safe.y,
       movedAt: 0,
+      moveMs: 0,
+      nextMoveAt: 0,
     };
   });
 }

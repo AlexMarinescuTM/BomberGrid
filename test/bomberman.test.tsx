@@ -5,7 +5,8 @@ import Bomberman from "../src/bomberman";
 import { BOMB_FUSE_MS, MAX_LIVES } from "../src/bomberman.types";
 import { DEFAULT_SETTINGS } from "../src/gameSettings";
 import type { AudioSettings, GameSettings } from "../src/gameSettings";
-import { HEART_COLORS, HEART_COLORS_DIM } from "../src/pixelArt";
+import { ENEMY_COLORS, GHOST_COLORS, HEART_COLORS, HEART_COLORS_DIM, IMP_COLORS } from "../src/pixelArt";
+import type { DifficultyId } from "../src/gameSettings";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 
 // jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx). Mocked
@@ -452,5 +453,42 @@ describe("HUD hearts", () => {
       });
       expect(hudHearts()).toEqual({ label: "Lives: 2 of 3", drawn: MAX_LIVES, lit: 2, dim: 1 });
     });
+  });
+});
+
+describe("enemy types on screen", () => {
+  /**
+   * How many enemies of each type are drawn, read off the screen. Each type is
+   * told apart by a colour only its own art uses, and an enemy is drawn as a
+   * strip of four animation frames, each its own sprite.
+   */
+  function enemiesDrawn(difficulty: DifficultyId) {
+    const { container } = renderGame(undefined, { settings: { ...DEFAULT_SETTINGS, difficulty } });
+    const sprites = [...container.querySelectorAll("svg")];
+    const count = (colour: string) =>
+      sprites.filter((svg) => [...svg.querySelectorAll("rect")].some((r) => r.getAttribute("fill") === colour))
+        .length / 4;
+    return {
+      slime: count(ENEMY_COLORS.e), // the slime's eye shading
+      imp: count(IMP_COLORS.c), // the imp's purple
+      ghost: count(GHOST_COLORS.c), // the ghost's pale blue
+    };
+  }
+
+  it("easy draws two Type 1 slimes and nothing else", () => {
+    expect(enemiesDrawn("easy")).toEqual({ slime: 2, imp: 0, ghost: 0 });
+  });
+
+  it("normal draws two Type 1 slimes and a Type 2 imp", () => {
+    expect(enemiesDrawn("normal")).toEqual({ slime: 2, imp: 1, ghost: 0 });
+  });
+
+  it("hard draws two Type 2 imps and two Type 3 ghosts, and no Type 1", () => {
+    expect(enemiesDrawn("hard")).toEqual({ slime: 0, imp: 2, ghost: 2 });
+  });
+
+  it("the three types really are three different colour schemes", () => {
+    const bodies = [ENEMY_COLORS.R, IMP_COLORS.c, GHOST_COLORS.c];
+    expect(new Set(bodies).size).toBe(3);
   });
 });
