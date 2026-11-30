@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A browser Bomberman clone: React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
+Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
 
 ## Commands
 

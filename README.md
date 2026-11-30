@@ -1,14 +1,14 @@
-# Bomberman
+# Bomber Grid
 
-A browser-based Bomberman clone built with React, TypeScript, and Vite. Bomb your way through a procedurally generated grid, break crates for power-ups, and clear the enemies before they catch you.
+A grid-based bomb-dropping arcade game for the browser, built with React, TypeScript and Vite. Bomb your way through a procedurally generated grid, break crates for power-ups, and clear the enemies before they catch you.
 
 ## Playing it
 
 Requires [Node.js](https://nodejs.org/) 22 or later.
 
 ```bash
-git clone https://github.com/AlexMarinescuTM/Bomberman.git
-cd Bomberman
+git clone https://github.com/AlexMarinescuTM/BomberGrid.git
+cd BomberGrid
 npm install
 npm run dev
 ```
