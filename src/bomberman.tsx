@@ -55,6 +55,9 @@ import {
   PAL,
   PICKUP_COLORS,
   PICKUP_SPRITE,
+  DOOR_COLORS,
+  DOOR_OPEN_SPRITE,
+  DOOR_SHUT_SPRITE,
   PIXEL_FONT,
   PLAYER_COLORS,
   PLAYER_IDLE_FRAMES,
@@ -288,6 +291,7 @@ export default function Bomberman({
 }) {
   const {
     grid,
+    door,
     player,
     enemies,
     bombs,
@@ -606,6 +610,29 @@ export default function Bomberman({
               </React.Fragment>
             );
           })
+        )}
+
+        {/* the exit door, once its crate is gone: under everything that stands
+            on the board, since bombs, enemies and the player all pass over it */}
+        {door && (
+          <div
+            role="img"
+            aria-label={door.open ? "Exit door, open" : "Exit door, shut"}
+            style={{
+              position: "absolute",
+              left: door.x * cell + spriteInset,
+              top: door.y * cell + spriteInset,
+              zIndex: 1,
+              // open, it glows, so it calls the player over from across the board
+              filter: door.open ? `drop-shadow(0 0 6px ${PAL.gold})` : undefined,
+            }}
+          >
+            <PixelSprite
+              rows={door.open ? DOOR_OPEN_SPRITE : DOOR_SHUT_SPRITE}
+              palette={DOOR_COLORS}
+              size={spritePx}
+            />
+          </div>
         )}
 
         {/* crates coming apart */}

@@ -17,6 +17,8 @@ npm run dev
 
 **Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, M to mute and unmute, Esc to quit to the menu. The same list is under CONTROLS in the main menu.
 
+**Goal:** one crate on every board hides the exit door. Blow it open, defeat every enemy so the door unlocks, then walk through it to clear the grid.
+
 ## Other commands
 
 | Command | What it does |

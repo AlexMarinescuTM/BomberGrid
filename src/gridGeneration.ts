@@ -1,6 +1,7 @@
 import { COLS, CRATE_CHANCE, ROWS } from "./bomberman.types";
 import type { CellType, Pos, Enemy } from "./bomberman.types";
 import type { EnemyKind } from "./enemyKinds";
+import { pickRandom } from "./randomPick";
 
 /**
  * Builds a procedurally generated board of the given size. `cols`/`rows`
@@ -38,14 +39,38 @@ export function makeGrid(
     { x: cols - 2, y: 1 }, { x: cols - 3, y: 1 }, { x: cols - 2, y: 2 },
     { x: 1, y: rows - 2 }, { x: 2, y: rows - 2 }, { x: 1, y: rows - 3 },
   ];
+  const eligible: Pos[] = [];
+  let crates = 0;
   for (let y = 1; y < rows - 1; y++) {
     for (let x = 1; x < cols - 1; x++) {
       if (grid[y][x] !== "empty") continue;
       if (clearZones.some((p) => p.x === x && p.y === y)) continue;
-      if (roll() < crateChance) grid[y][x] = "brick";
+      eligible.push({ x, y });
+      if (roll() < crateChance) {
+        grid[y][x] = "brick";
+        crates++;
+      }
     }
   }
+  // The exit door hides under a crate (see chooseDoorTile), so a board always
+  // has at least one -- however unlikely a board with none is, it would leave
+  // the round with no way out.
+  if (crates === 0 && eligible.length > 0) {
+    const p = pickRandom(eligible, roll);
+    grid[p.y][p.x] = "brick";
+  }
   return grid;
+}
+
+/**
+ * Picks the crate the exit door hides under: any crate on the board, at
+ * random. Blowing that crate up reveals the door. Null only for a board with
+ * no crates at all, which makeGrid never builds.
+ */
+export function chooseDoorTile(grid: readonly CellType[][], roll: () => number = Math.random): Pos | null {
+  const crates: Pos[] = [];
+  grid.forEach((row, y) => row.forEach((cell, x) => cell === "brick" && crates.push({ x, y })));
+  return crates.length > 0 ? pickRandom(crates, roll) : null;
 }
 
 // Finds the nearest "empty" cell to the given spot via BFS, used as a safety

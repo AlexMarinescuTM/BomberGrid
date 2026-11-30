@@ -922,6 +922,106 @@ export const PICKUP_COLORS: Record<string, string> = {
   P: "#fff1a8", // the "+"
 };
 
+/**
+ * The exit door, hidden under one random crate until a blast breaks it open.
+ * A green stone archway -- the rock is blue stone and the crates orange wood,
+ * so it reads as neither -- holding an iron double door. Shut while any enemy
+ * is left, with a red lock light; once they are all gone the leaves swing back
+ * and the arch fills with light.
+ */
+export const DOOR_SHUT_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  ".............qqqqqq.............",
+  "..........qqqeddddcKqq..........",
+  ".........qedqeecddcqdcK.........",
+  "........qeeeqdcccccqdcbK........",
+  ".......qeedcqqbbbbqqcccbK.......",
+  "......qeedccbqaaaaqbccccbK......",
+  ".....qeqdcbaaaspmobaccccqbK.....",
+  ".....qddqqaassppmopobcqqbaK.....",
+  ".....qedcqqspppomopooqqcbaK.....",
+  "....qeedcaappooomooombccccbK....",
+  "....qddcbannsnsnnnsnsnddcbaK....",
+  "....qddcbappoooomoooomddcbaK....",
+  "....qddcbappoooomoooomddcbaK....",
+  "....qddcbappoooomooonmddcbaK....",
+  "....qddcbappoommmmooomddcbaK....",
+  "....qdqqqqppoomRRmoonmdqqqqK....",
+  "....qddcbappoomrrmoonmddcbaK....",
+  "....qddcbappoommmmoonmddcbaK....",
+  "....qddcbapooooomooonmddcbaK....",
+  "....qddcbappoooomooonmddcbaK....",
+  "....qdqqqqpooooomooonmdqqqqK....",
+  "....qddcbannsnsnnnsnsncdcbaK....",
+  "....qddcbapooooomooonmdccbaK....",
+  "....qdcbaaponnnnmnnnmmcbaaaK....",
+  "....qbaaaanmmmmmmmmmmmbaaaaK....",
+  "...qeddddddddddddddddddddddcK...",
+  "...qcbbbbbbbbbbbbbbbbbbbbbbaK...",
+  "...zKKKKKKKKKKKKKKKKKKKKKKKKz...",
+  ".........zzzzzzzzzzzzzz.........",
+] as const;
+
+/** The same arch with the door open, ready to walk through. */
+export const DOOR_OPEN_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  ".............qqqqqq.............",
+  "..........qqqeddddcKqq..........",
+  ".........qedqeecddcqdcK.........",
+  "........qeeeqdcccccqdcbK........",
+  ".......qeedcqqbbbbqqcccbK.......",
+  "......qeedccbqaaaaqbccccbK......",
+  ".....qeqdcbaaaOOOObaccccqbK.....",
+  ".....qddqqaaOOOOOOOObcqqbaK.....",
+  ".....qedcqqnOOOOOOOOoqqcbaK.....",
+  "....qeedcaanOOyyyyOOobccccbK....",
+  "....qddcbaOsOyyyyyyOsOddcbaK....",
+  "....qddcbaOnyyyyyyyyoOddcbaK....",
+  "....qddcbaOnyyyYYyyyoOddcbaK....",
+  "....qddcbaOnyyYYYYyyoOddcbaK....",
+  "....qddcbaOnyYYYYYYyoOddcbaK....",
+  "....qdqqqqOnyYYWWYYyoOdqqqqK....",
+  "....qddcbaOsYYWWWWYYsOddcbaK....",
+  "....qddcbaOnYYWWWWYYoOddcbaK....",
+  "....qddcbaOnYYWWWWYYoOddcbaK....",
+  "....qddcbaOnYYWWWWYYoOddcbaK....",
+  "....qdqqqqOnYYWWWWYYoOdqqqqK....",
+  "....qddcbaOnyYWWWWYyoOcdcbaK....",
+  "....qddcbaOsyYWWWWYysOdccbaK....",
+  "....qdcbaaOnyyYWWYyyoOcbaaaK....",
+  "....qbaaaaOnyyyYYyyyoObaaaaK....",
+  "...qedddddddddyYYydddddddddcK...",
+  "...qcbbbbbbbbbbbbbbbbbbbbbbaK...",
+  "...zKKKKKKKKKKKKKKKKKKKKKKKKz...",
+  ".........zzzzzzzzzzzzzz.........",
+] as const;
+
+export const DOOR_COLORS: Record<string, string> = {
+  K: "#0a1a16", // stone: outline on the shadow side
+  q: "#163a30", // stone: outline on the lit side, mortar
+  a: "#1f4a3d", // stone: deepest shade
+  b: "#2f6b55", // stone: shadow
+  c: "#4a9474", // stone
+  d: "#7cc49a", // stone: light
+  e: "#c4efcf", // stone: highlight
+  m: "#221d29", // iron: deepest shade, seams
+  n: "#3a3343", // iron: shadow
+  o: "#575063", // iron
+  p: "#7d7689", // iron: light
+  s: "#aaa3b5", // iron: rivets and highlights
+  R: "#ff5a6a", // lock light
+  r: "#9c1f31", // lock light, lower half
+  W: PAL.fire0, // light: white-hot core
+  Y: "#ffe27a", // light
+  y: "#ffc23d", // light: outer
+  O: "#f08a24", // light: rim against the stone
+  z: "#191a2c", // ground shadow
+};
+
 /** Invincibility: a five-point star, inflated and lit like the rest. */
 export const STAR_SPRITE = [
   "................................",
