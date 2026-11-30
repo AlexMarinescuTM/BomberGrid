@@ -1,3 +1,5 @@
+import type { EnemyKind } from "./enemyKinds";
+
 // ---- Config ----
 export const COLS = 13;
 export const ROWS = 11;
@@ -27,8 +29,8 @@ export const START_BOMBS = 1;
 export const MAX_BOMBS = 5;
 /**
  * Ceiling a heart pickup can top the player back up to, and equally the number
- * of hearts the HUD draws. Note that easy *starts* above this (4 lives), so a
- * heart cannot appear there until the player has actually dropped below three.
+ * of hearts the HUD draws -- which is why no difficulty starts above it (see
+ * `lives` in gameSettings.ts).
  */
 export const MAX_LIVES = 3;
 /**
@@ -84,6 +86,8 @@ export type Enemy = {
   x: number;
   y: number;
   id: number;
+  /** which of the three types it is -- see enemyKinds.ts */
+  kind: EnemyKind;
   state: EnemyState;
   dyingSince: number | null;
   /** last direction travelled, so the AI can keep its momentum */
@@ -92,6 +96,17 @@ export type Enemy = {
   fromX: number;
   fromY: number;
   movedAt: number;
+  /**
+   * How long its current slide takes. Each type walks at its own pace, and a
+   * ghost slows while passing through a crate, so this is per enemy and per
+   * step -- the contact test and the render both tween over it.
+   */
+  moveMs: number;
+  /**
+   * When it takes its next step. Absolute, like every other deadline in the
+   * game: pausing shifts it and a restart re-arms it.
+   */
+  nextMoveAt: number;
 };
 export type Pickup = { x: number; y: number; id: number };
 

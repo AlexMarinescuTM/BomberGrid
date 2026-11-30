@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { EnemyKind } from "./enemyKinds";
 
 // ---------------------------------------------------------------------------
 // 16-bit (SNES/Genesis era) art kit: a limited palette, hand-authored pixel
@@ -201,6 +202,9 @@ export const PLAYER_IDLE_FRAMES = [
 ] as const;
 export const PLAYER_IDLE_MS = 1000;
 
+// --- Type 1: the slime -------------------------------------------------------
+// The ENEMY_* art: a red slime, the slowest and simplest of the three.
+
 export const ENEMY_SPRITE = [
   "................................",
   "................................",
@@ -327,6 +331,319 @@ export const ENEMY_COLORS: Record<string, string> = {
   w: "#ffffff", // eye whites, fangs
   e: "#bfc6dd", // eye whites in shadow
   z: "#191a2c", // ground shadow
+};
+
+// --- Type 2: the imp -----------------------------------------------------------
+// A purple horned imp on bat wings: it hovers rather than walks, so it has no
+// feet and its ground shadow sits small and well below it. Its idle loop is a
+// wingbeat -- up, level, down, level -- with the body lifting as they push down.
+
+export const IMP_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "....qqq..................qqq....",
+  "..qqoonK..q..........q..qoonKq..",
+  ".qoooomK.qjK........qjK.qoononK.",
+  ".qooonnnKqiK..qqqq.qjhKqoonnnmK.",
+  ".qnnnnnnnKjiKqdddcKqjhKoonmmmmK.",
+  "..KmmmnnmKjideddddccihKonmmmmK..",
+  "...KKKonnnieeeedddccchonmmKKK...",
+  ".....qnmmneeeeddddccbbnmmK......",
+  "......KKKdeeeddddcccbbaKK.......",
+  "........qddKKdddcccKKbaK........",
+  ".......qdddddKKccKKbbaaaK.......",
+  ".......qcddYYKccccKYYaaaK.......",
+  ".......qccdyyKcccbKyyaaaK.......",
+  "........KcccccccbbbaaaaK........",
+  "........qbcccKKKKKKaaaaK........",
+  ".........KbbbKWKKWKaaaK.........",
+  "..........KbbaWaaWaaaK..........",
+  "...........KaaaaaaaaK...........",
+  "............KKaaaaKK............",
+  "..............KKKK..............",
+  "................................",
+  "................................",
+  "..............zzzz..............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+/** Wings level, on the way down or back up. */
+const IMP_WINGS_LEVEL = [
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "..........q..........q..........",
+  ".........qjK........qjK.........",
+  ".........qjiKqqqqqqqjhK.........",
+  ".qqqqqqq.qjiidedddcjihK.qqqqqq..",
+  "qoooooonKqjeeeddddccbhKqooooomK.",
+  ".KooooonnKeeeeedddcccbKooonnnmK.",
+  ".qoonnnnndeededdddccbbaonnmmmmK.",
+  ".qnnmmnondeKKddddccKKbannmmmmK..",
+  "..KmKKoonddddKKdcKKcbbammmKKmK..",
+  "...K.qnndddYYKdcccKYYaaammK.K...",
+  "......KmcddyyKccccKyyaaamK......",
+  ".......KKccccccccbbaaaaKK.......",
+  "........qccccKKKKKKaaaaK........",
+  "........qbcbcKWKKWKaaaaK........",
+  ".........KbbbbWaaWaaaaK.........",
+  "..........KaaaaaaaaaaK..........",
+  "...........KKaaaaaaKK...........",
+  ".............KKKKKK.............",
+  "................................",
+  "................................",
+  "................................",
+  "..............zzzz..............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+/** Wings down, the body lifted by the stroke. */
+const IMP_WINGS_DOWN = [
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "..........q..........q..........",
+  ".........qjK........qjK.........",
+  ".........qiK..qqqq.qjhK.........",
+  ".........qjiKqdddcKqjhK.........",
+  ".........qjieeedddccihK.........",
+  ".........qieeeddddccbhK.........",
+  ".........qeeeeedddcccbK.........",
+  "....qqqqqddedddddcccbbaKqqqq....",
+  "..qqooooodeKKddddccKKbaoooonKq..",
+  ".qoooooocddddKKdcKKbbaaannnnomK.",
+  ".qooonnndddYYKdcccKYYaaannnnnmK.",
+  ".qnnnnnnqccyyKcccbKyyaaqnnmmmmK.",
+  "..KmmmnnncccccccbbbaaaanmmmmmK..",
+  "...KKKonmccccKKKKKKaaaammmKKK...",
+  ".....qmmmKbbbKWKKWKaaaKmmK......",
+  "......KKK.KbabWaaWaaaK.KK.......",
+  "...........KaaaaaaaaK...........",
+  "............KKaaaaKK............",
+  "..............KKKK..............",
+  "................................",
+  "................................",
+  "................................",
+  "..............zzzz..............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+export const IMP_IDLE_FRAMES = [IMP_SPRITE, IMP_WINGS_LEVEL, IMP_WINGS_DOWN, IMP_WINGS_LEVEL] as const;
+/** A quick wingbeat: an imp is never still. */
+export const IMP_IDLE_MS = 420;
+
+export const IMP_COLORS: Record<string, string> = {
+  K: "#12061c", // outline on the shadow side, pupils, brows, mouth
+  q: "#2a0c42", // outline on the lit side
+  a: "#3d1460", // body: deepest shade
+  b: "#5e2390", // body: shadow
+  c: "#8240bd", // body
+  d: "#ad74e6", // body: light
+  e: "#dcbcff", // body: highlight
+  m: "#2a0f3f", // wing membrane: shadow
+  n: "#4b1d6b", // wing membrane
+  o: "#6f3296", // wing membrane: light
+  h: "#6b5a3c", // horns: shadow
+  i: "#b09a70", // horns
+  j: "#eadcb6", // horns: light
+  Y: PAL.gold, // glowing eyes
+  y: "#c98a12", // eyes, lower half
+  W: "#ffffff", // fangs
+  z: "#191a2c", // ground shadow
+};
+
+// --- Type 3: the ghost ---------------------------------------------------------
+// Pale and rounded, with a ragged hem instead of feet -- the one that drifts
+// through crates. Its idle loop is a slow float: it bobs while the hem ripples
+// along, so all four frames differ.
+
+export const GHOST_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  ".............qqqqqq.............",
+  "...........qqeddddcKq...........",
+  ".........qqeeeededcdcKq.........",
+  "........qeeeeeddddddcdbK........",
+  "........qdeeeddddcdcdcaK........",
+  ".......qeeeeddcccccccbcbK.......",
+  "......qeeeeddccccccccccbbK......",
+  "......qdeeddccccccccccbbaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qdddccccccccccccbaaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qdddcnnccccccnncbaaK......",
+  ".....qeeeddnnccccccnncbbbbK.....",
+  ".....qdeddcnnccccccnnccbaaK.....",
+  ".....qdddppccccccccccppbaaK.....",
+  ".....qddddcccccnncccccbbaaK.....",
+  ".....qdddccccccnnccccccbaaK.....",
+  ".....qdddcccccccbcccccbbaaK.....",
+  ".....qdddbbbccbbbbccbbbaaaK.....",
+  ".....qddcaabccaaabbbaaaaaaK.....",
+  "....qeedaaabbbaaabbbaaabbbbK....",
+  "....qbcbaaKbbaaaKbbaaaKabbaK....",
+  ".....KbaaK.KbaaK.KbaaK.KaaaK....",
+  "......KaK...KaK...KaK...KaK.....",
+  ".......K.....K.....K.....K......",
+  "................................",
+  ".............zzzzzz.............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+const GHOST_FLOAT_1 = [
+  "................................",
+  "................................",
+  "...............qq...............",
+  "...........qqqqecKqqq...........",
+  "..........qeddeeddddcK..........",
+  ".........qeeededddddcbK.........",
+  "........qeeeddddddddccbK........",
+  ".......qeeeedddddddccccbK.......",
+  ".......qdeddccccccccccbaK.......",
+  "......qeeeddccccccccccbbbK......",
+  "......qdeedcccccccccccbbaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qdddccccccccccccbaaK......",
+  "......qddddnnccccccnncbaaK......",
+  ".....qeeddcnnccccccnncbbbbK.....",
+  ".....qdeedcnnccccccnnccbbaK.....",
+  ".....qdddppccccccccccppbaaK.....",
+  ".....qdddccccccnnccccccbaaK.....",
+  ".....qddddcccccnncccccbbaaK.....",
+  ".....qdddccccccccccccccbaaK.....",
+  ".....qdddcccccbcccccbcbbaaK.....",
+  ".....qddcbbcbbbbbcbbbbbbaaK.....",
+  ".....qdcaabcbaaaabaaaaabaaK.....",
+  "....qeeaaabbaaaabbaaaabbaaaK....",
+  "....qdbaKKbbaaKKabaaKKaaaaK.....",
+  "....qbaK..KaaK..KaaK..KaaK......",
+  ".....KK....KK....KK....KK.......",
+  "................................",
+  "................................",
+  ".............zzzzzz.............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+const GHOST_FLOAT_2 = [
+  "................................",
+  "................................",
+  ".............qqqqqq.............",
+  "...........qqeedddcKq...........",
+  ".........qqeeeedddcdcKq.........",
+  "........qeeeeeeddddccdcK........",
+  "........qeeeedddcddcccaK........",
+  ".......qeeeedddcccdccbcbK.......",
+  "......qeeeddccccccccccccbK......",
+  "......qdedddcccccccccccbaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qdddccccccccccccbaaK......",
+  "......qddddnnccccccnncbaaK......",
+  ".....qeeddcnnccccccnncbbbbK.....",
+  ".....qdeedcnnccccccnnccbbaK.....",
+  ".....qdddppccccccccccppbaaK.....",
+  ".....qdddccccccnnccccccbaaK.....",
+  ".....qddddcccccnncccccbbaaK.....",
+  ".....qdddccccccccccbcccbaaK.....",
+  ".....qddcccbbbbccbbbbcbbaaK.....",
+  ".....qdbbccaaabccaaabbbaaaK.....",
+  "....qecabbbaaabbbaaabbbaaabK....",
+  "....qdaKbbbaaKbbaaaKbbaaaKaK....",
+  "....qaK.KbaaK.KbaaK.KaaaK.K.....",
+  ".....K...KaK...KaK...KaK........",
+  "..........K.....K.....K.........",
+  "................................",
+  "................................",
+  ".............zzzzzz.............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+const GHOST_FLOAT_3 = [
+  "................................",
+  "................................",
+  "...............qq...............",
+  "...........qqqqecKqqq...........",
+  "..........qeddeeddddcK..........",
+  ".........qeeededddddcbK.........",
+  "........qeeeddddddddccbK........",
+  ".......qeeeedddddddccccbK.......",
+  ".......qdeddccccccccccbaK.......",
+  "......qeeeddccccccccccbbbK......",
+  "......qdeedcccccccccccbbaK......",
+  "......qddddcccccccccccbaaK......",
+  "......qdddccccccccccccbaaK......",
+  "......qddddnnccccccnncbaaK......",
+  ".....qeeddcnnccccccnncbbbbK.....",
+  ".....qdeedcnnccccccnnccbbaK.....",
+  ".....qdddppccccccccccppbaaK.....",
+  ".....qdddccccccnnccccccbaaK.....",
+  ".....qddddcccccnncccccbbaaK.....",
+  ".....qdddccccccccccccccbaaK.....",
+  ".....qdddcccccccccbcccbbaaK.....",
+  ".....qdddcbbbbcbbbbbcbbaaaK.....",
+  ".....qdccbaaabbbaaabbbaaaaK.....",
+  "....qdabbaaaabbaaaabbaaaacbK....",
+  ".....KKbbaaKKbaaaKKbaaaKKaaK....",
+  ".......KbaK..KaaK..KaaK..KaK....",
+  "........KK....KK....KK....K.....",
+  "................................",
+  "................................",
+  ".............zzzzzz.............",
+  "..........zzzzzzzzzzzz..........",
+  "............zzzzzzzz............",
+] as const;
+
+export const GHOST_IDLE_FRAMES = [GHOST_SPRITE, GHOST_FLOAT_1, GHOST_FLOAT_2, GHOST_FLOAT_3] as const;
+/** An unhurried drift. */
+export const GHOST_IDLE_MS = 900;
+
+export const GHOST_COLORS: Record<string, string> = {
+  K: "#0e1c34", // outline on the shadow side
+  q: "#23406a", // outline on the lit side
+  a: "#41678f", // deepest shade
+  b: "#6f9bc6", // shadow
+  c: "#aed5f0", // body
+  d: "#e2f4ff", // light
+  e: "#ffffff", // highlight
+  n: "#16244a", // hollow eyes and mouth
+  p: "#ffb3cf", // cheeks
+  z: "#191a2c", // ground shadow
+};
+
+/**
+ * The art for each enemy type: its idle frames, palette and how fast the idle
+ * loop runs. Type 1 is the slime above (ENEMY_*), Type 2 the imp, Type 3 the
+ * ghost -- each its own shape and its own colour, so the three tell apart at a
+ * glance.
+ */
+export const ENEMY_ART: Record<
+  EnemyKind,
+  { frames: readonly (readonly string[])[]; palette: Record<string, string>; idleMs: number }
+> = {
+  slime: { frames: ENEMY_IDLE_FRAMES, palette: ENEMY_COLORS, idleMs: ENEMY_IDLE_MS },
+  imp: { frames: IMP_IDLE_FRAMES, palette: IMP_COLORS, idleMs: IMP_IDLE_MS },
+  ghost: { frames: GHOST_IDLE_FRAMES, palette: GHOST_COLORS, idleMs: GHOST_IDLE_MS },
 };
 
 /**

@@ -22,8 +22,13 @@ import {
   ENEMY_COLORS,
   ENEMY_ICON_COLORS,
   ENEMY_ICON_SPRITE,
+  ENEMY_ART,
   ENEMY_IDLE_FRAMES,
   ENEMY_SPRITE,
+  GHOST_COLORS,
+  GHOST_IDLE_FRAMES,
+  IMP_COLORS,
+  IMP_IDLE_FRAMES,
   FLOOR_COLORS,
   FLOOR_SPRITES,
   floorImage,
@@ -42,6 +47,7 @@ import {
   STAR_ICON_SPRITE,
   STAR_SPRITE,
 } from "../src/pixelArt";
+import { ENEMY_KIND_IDS } from "../src/enemyKinds";
 
 // Every hand-authored sprite must be a well-formed rectangular grid, and every
 // glyph it uses must resolve to a real colour -- otherwise it silently renders
@@ -95,6 +101,8 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
   ...FLOOR_COLORS.flatMap((palette, t) => frames(`FLOOR(tone ${t})`, FLOOR_SPRITES, palette)),
   ...frames("PLAYER_IDLE", PLAYER_IDLE_FRAMES, PLAYER_COLORS),
   ...frames("ENEMY_IDLE", ENEMY_IDLE_FRAMES, ENEMY_COLORS),
+  ...frames("IMP_IDLE", IMP_IDLE_FRAMES, IMP_COLORS),
+  ...frames("GHOST_IDLE", GHOST_IDLE_FRAMES, GHOST_COLORS),
   ...frames("BOMB_FUSE", BOMB_FUSE_FRAMES, BOMB_COLORS),
 ];
 
@@ -123,6 +131,8 @@ const isSquare = (rows: readonly string[], n: number) =>
 describe.each([
   ["PLAYER_IDLE", PLAYER_IDLE_FRAMES],
   ["ENEMY_IDLE", ENEMY_IDLE_FRAMES],
+  ["IMP_IDLE", IMP_IDLE_FRAMES],
+  ["GHOST_IDLE", GHOST_IDLE_FRAMES],
   ["BOMB_FUSE", BOMB_FUSE_FRAMES],
   ["PICKUP", [PICKUP_SPRITE]],
   ["STAR", [STAR_SPRITE]],
@@ -292,5 +302,15 @@ describe("SOUND_OFF_SPRITE (the HUD's mute symbol)", () => {
     // and the stroke is the only red in it
     const reds = SOUND_OFF_SPRITE.join("").split("").filter((c) => c === "R");
     expect(reds).toHaveLength(SOUND_OFF_SPRITE.length);
+  });
+});
+
+describe("ENEMY_ART", () => {
+  it("has art for every enemy type, each with its own frames and its own palette", () => {
+    expect(Object.keys(ENEMY_ART).sort()).toEqual([...ENEMY_KIND_IDS].sort());
+    const frames = new Set(ENEMY_KIND_IDS.map((k) => ENEMY_ART[k].frames));
+    const palettes = new Set(ENEMY_KIND_IDS.map((k) => ENEMY_ART[k].palette));
+    expect(frames.size).toBe(ENEMY_KIND_IDS.length);
+    expect(palettes.size).toBe(ENEMY_KIND_IDS.length);
   });
 });

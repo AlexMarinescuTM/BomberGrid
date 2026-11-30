@@ -62,15 +62,16 @@ Notes:
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, pause, restart. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
 
 ### Conventions the hook depends on (read before changing it)
 
 - **One animation-frame loop.** `frameLoop.ts` runs a single shared `requestAnimationFrame` pump; the hook subscribes with `useFrame` (every frame) and `useFrameInterval` (a fixed ms cadence). Every deadline is wall-clock `Date.now()`, so a faster monitor buys sampling resolution, never speed.
-- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `restart()` resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
+- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `nextMoveAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `restart()` resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
 - **State + ref mirrors.** Timed callbacks read refs (`xRef.current`), not render-time state, and writes publish to the ref synchronously *before* `setState`. Several things can happen inside one tick (a bomb placed while an enemy decides, chained detonations), and each must see the previous one's result. The `react-hooks/refs` lint errors come from this idiom and are accepted.
 - **Keep updaters pure.** `main.tsx` uses StrictMode, which double-invokes state updaters. Randomness, drops and sounds are computed *outside* updaters (see `detonate` and the death sweeper), otherwise they happen twice.
 - **Randomness is injectable.** Pure functions take an optional `roll = Math.random` so tests can force outcomes.
+- **Every enemy keeps its own clock.** There is no shared enemy tick. Each enemy steps when its `nextMoveAt` comes due, and records how long that step takes in `moveMs`, which depends on its type and on whether the step passes through a crate. The contact check and the render both tween over `moveMs`. `makeEnemies` is pure and leaves the clock unset; `armEnemies` in the hook starts it at round start and on restart.
 - **Contact uses on-screen positions.** Logical position jumps to the next tile instantly while the sprite glides there; a catch is judged on the tweened positions with sub-tile hitboxes (`collision.ts`).
 - **A tile holds one thing.** Drops never stack: death drops sidestep to a free neighbour (`placeDeathDrops`), and roaming spawns avoid occupied tiles, including enemies still burning.
 - **Pause freezes CSS too.** The screen root gets `.px-frozen` while paused, stopping every CSS animation (fuses, death animations); the PAUSED label is exempt.
@@ -84,7 +85,7 @@ Notes:
 All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images).
 
 - **Three sizes of art:**
-  - **On the board, 32×32:** everything that stands on the board (player, enemies, bombs with their fuse frames, bomb pickups, power-up drops). It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
+  - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops). Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
   - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip.
   - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
 - **The 16-bit style** (everything follows it):
@@ -112,7 +113,24 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - **Every killed enemy drops a power-up.** First a heart is rolled: hearts come only from kills, only while lives < `MAX_LIVES` (3), at 1/4 easy, 2/4 normal, 3/4 hard (hard is deliberately the most generous).
 - **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
 - **Respawn grace:** 3s of invulnerability after respawning, shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
-- **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request; hard's 380ms step is intentionally unchanged.
+- **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
+- **Three enemy types** (`enemyKinds.ts`), all killed by a single blast:
+
+  | Type | Art | Speed | Chase chance | Crates |
+  |---|---|---|---|---|
+  | 1 | red slime | the difficulty's pace | the difficulty's | blocked |
+  | 2 | purple imp | 10% faster | +5 points | blocked |
+  | 3 | pale ghost | 20% faster | +10 points | walks through them |
+
+  - While a ghost is passing through a crate (stepping in or back out), it moves 20% slower than Type 1. It's back to full speed once a step starts and ends on open floor.
+  - The crate stays where it is, and the ghost is drawn see-through while inside it. Blowing up the crate kills the ghost.
+- **Which types spawn** (`enemies` in `DIFFICULTIES`, in spawn-point order):
+  - easy: 2× Type 1
+  - normal: 2× Type 1 + 1× Type 2
+  - hard: 2× Type 2 + 2× Type 3
+
+  The owner specified only that Type 1 appears on easy and normal, not on hard; the rest of this lineup was a judgement call, pinned by a test. Hard has no Type 1, but its 380ms is still the base its types scale from, so hard's enemies (345ms and 317ms) are faster than they were before the types existed.
+- **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
 
@@ -121,11 +139,11 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
+- The "HUD hearts" tests read the hearts row by its accessible name (`Lives: 2 of 3`) and count lit and dim hearts by their colour: a full row at full lives, hard starting a heart down, and a heart dimming when the player is hit.
 - Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.
 
 ## Known open items
 
-- **Easy starts with 4 lives** but the HUD draws, and hearts top up to, `MAX_LIVES` = 3, so the fourth life isn't shown. Raised with the owner; not yet decided.
 - **Lint:** 20 pre-existing problems: 16 `react-hooks/refs` (the ref-mirror idiom above), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
 - **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
 - **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.

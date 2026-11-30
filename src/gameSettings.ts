@@ -1,3 +1,5 @@
+import type { EnemyKind } from "./enemyKinds";
+
 // ---------------------------------------------------------------------------
 // Menu-selectable settings: how big the board is, and how dangerous the
 // enemies are. Chosen before a round starts and held fixed for its duration --
@@ -23,13 +25,28 @@ export const GRID_SIZE_IDS: readonly GridSizeId[] = ["small", "medium", "large"]
 
 export type DifficultyConfig = {
   label: string;
-  /** How many enemies spawn -- normal is today's original 3. */
-  enemyCount: number;
-  /** How often the enemy-move tick fires; lower is faster. */
+  /**
+   * The enemies that spawn, one per spawn point in order (top-right,
+   * bottom-left, bottom-right, centre -- see makeEnemies), so its length is
+   * the enemy count. At most four: there are only four spawn points.
+   */
+  enemies: readonly EnemyKind[];
+  /**
+   * How long one step takes a Type 1 enemy; lower is faster. The other types
+   * are scaled from it (see enemyKinds.ts), so it sets the pace for them all.
+   */
   enemyMoveMs: number;
-  /** Odds a given enemy step is a deliberate hunt rather than a wander. */
+  /**
+   * Odds a Type 1 enemy's step is a deliberate hunt rather than a wander. The
+   * smarter types add to it.
+   */
   chaseChance: number;
-  /** Starting (and restart) life total. */
+  /**
+   * Starting (and restart) life total. Never above MAX_LIVES: the HUD draws
+   * exactly that many hearts and a heart pickup only tops up to it, so a life
+   * above it would be invisible. Easy and normal start with a full row of
+   * three; hard starts a heart down, with two.
+   */
   lives: number;
   /**
    * Odds a killed enemy leaves a heart behind, checked before the ordinary
@@ -51,9 +68,9 @@ export type DifficultyConfig = {
  * left at its original pace deliberately -- that reflex is the point there.
  */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
-  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 750, chaseChance: 0.15, lives: 4, heartDropChance: 0.25 },
-  normal: { label: "NORMAL", enemyCount: 3, enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5 },
-  hard: { label: "HARD", enemyCount: 4, enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75 },
+  easy: { label: "EASY", enemies: ["slime", "slime"], enemyMoveMs: 750, chaseChance: 0.15, lives: 3, heartDropChance: 0.25 },
+  normal: { label: "NORMAL", enemies: ["slime", "slime", "imp"], enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5 },
+  hard: { label: "HARD", enemies: ["imp", "imp", "ghost", "ghost"], enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75 },
 };
 
 export const DIFFICULTY_IDS: readonly DifficultyId[] = ["easy", "normal", "hard"];

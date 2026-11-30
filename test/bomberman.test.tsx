@@ -2,8 +2,11 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
+import { BOMB_FUSE_MS, MAX_LIVES } from "../src/bomberman.types";
 import { DEFAULT_SETTINGS } from "../src/gameSettings";
-import type { AudioSettings } from "../src/gameSettings";
+import type { AudioSettings, GameSettings } from "../src/gameSettings";
+import { ENEMY_COLORS, GHOST_COLORS, HEART_COLORS, HEART_COLORS_DIM, IMP_COLORS } from "../src/pixelArt";
+import type { DifficultyId } from "../src/gameSettings";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 
 // jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx). Mocked
@@ -29,13 +32,16 @@ afterEach(() => {
  * Renders the game with its sound setting held in state above it, the way App
  * holds it -- so a change the game sends up comes straight back down as a prop.
  */
-function renderGame(onBackToMenu = vi.fn(), { soundEnabled = true } = {}) {
+function renderGame(
+  onBackToMenu = vi.fn(),
+  { soundEnabled = true, settings = DEFAULT_SETTINGS }: { soundEnabled?: boolean; settings?: GameSettings } = {}
+) {
   const onChangeAudioSettings = vi.fn();
   function WithAudioSettings() {
     const [audioSettings, setAudioSettings] = useState<AudioSettings>({ soundEnabled });
     return (
       <Bomberman
-        settings={DEFAULT_SETTINGS}
+        settings={settings}
         onBackToMenu={onBackToMenu}
         audioSettings={audioSettings}
         onChangeAudioSettings={(next) => {
@@ -386,5 +392,103 @@ describe("sprite scale", () => {
     const bad = document.createElement("div");
     bad.innerHTML = '<svg viewBox="0 0 16 16" width="18" height="18"></svg>';
     expect(offenders(bad)).toEqual(["16x16 art drawn at 18x18px"]);
+  });
+});
+
+describe("HUD hearts", () => {
+  /**
+   * The HUD's row of hearts, read off the screen: how many are drawn, and how
+   * many are lit (a life left) or dim (a life lost). Lit and dim are told
+   * apart by the heart's body colour, which is what the player actually sees.
+   */
+  function hudHearts() {
+    const row = screen.getByRole("img", { name: /^Lives:/ });
+    const hearts = [...row.querySelectorAll("svg")];
+    const painted = (svg: Element, colour: string) =>
+      [...svg.querySelectorAll("rect")].some((r) => r.getAttribute("fill") === colour);
+    return {
+      label: row.getAttribute("aria-label"),
+      drawn: hearts.length,
+      lit: hearts.filter((h) => painted(h, HEART_COLORS.c)).length,
+      dim: hearts.filter((h) => painted(h, HEART_COLORS_DIM.c)).length,
+    };
+  }
+
+  it("draws a full row of lit hearts at full lives", () => {
+    renderGame(); // normal: 3 lives
+    expect(hudHearts()).toEqual({ label: "Lives: 3 of 3", drawn: MAX_LIVES, lit: 3, dim: 0 });
+  });
+
+  it("on hard, which starts a heart down, shows two lit and one dim", () => {
+    renderGame(undefined, { settings: { ...DEFAULT_SETTINGS, difficulty: "hard" } });
+    expect(hudHearts()).toEqual({ label: "Lives: 2 of 3", drawn: MAX_LIVES, lit: 2, dim: 1 });
+  });
+
+  it("on easy, every starting life is on show -- no heart beyond the row", () => {
+    renderGame(undefined, { settings: { ...DEFAULT_SETTINGS, difficulty: "easy" } });
+    expect(hudHearts()).toEqual({ label: "Lives: 3 of 3", drawn: MAX_LIVES, lit: 3, dim: 0 });
+  });
+
+  describe("losing a life", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      // a fixed board and fixed enemy moves, so the test sees the same game every run
+      let seed = 12345;
+      vi.spyOn(Math, "random").mockImplementation(() => {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        return seed / 2147483648;
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("dims one heart the moment the player is hit", () => {
+      renderGame();
+      pressKey(" "); // a bomb at the spawn, with the player standing on it
+      act(() => {
+        vi.advanceTimersByTime(BOMB_FUSE_MS + 100);
+      });
+      expect(hudHearts()).toEqual({ label: "Lives: 2 of 3", drawn: MAX_LIVES, lit: 2, dim: 1 });
+    });
+  });
+});
+
+describe("enemy types on screen", () => {
+  /**
+   * How many enemies of each type are drawn, read off the screen. Each type is
+   * told apart by a colour only its own art uses, and an enemy is drawn as a
+   * strip of four animation frames, each its own sprite.
+   */
+  function enemiesDrawn(difficulty: DifficultyId) {
+    const { container } = renderGame(undefined, { settings: { ...DEFAULT_SETTINGS, difficulty } });
+    const sprites = [...container.querySelectorAll("svg")];
+    const count = (colour: string) =>
+      sprites.filter((svg) => [...svg.querySelectorAll("rect")].some((r) => r.getAttribute("fill") === colour))
+        .length / 4;
+    return {
+      slime: count(ENEMY_COLORS.e), // the slime's eye shading
+      imp: count(IMP_COLORS.c), // the imp's purple
+      ghost: count(GHOST_COLORS.c), // the ghost's pale blue
+    };
+  }
+
+  it("easy draws two Type 1 slimes and nothing else", () => {
+    expect(enemiesDrawn("easy")).toEqual({ slime: 2, imp: 0, ghost: 0 });
+  });
+
+  it("normal draws two Type 1 slimes and a Type 2 imp", () => {
+    expect(enemiesDrawn("normal")).toEqual({ slime: 2, imp: 1, ghost: 0 });
+  });
+
+  it("hard draws two Type 2 imps and two Type 3 ghosts, and no Type 1", () => {
+    expect(enemiesDrawn("hard")).toEqual({ slime: 0, imp: 2, ghost: 2 });
+  });
+
+  it("the three types really are three different colour schemes", () => {
+    const bodies = [ENEMY_COLORS.R, IMP_COLORS.c, GHOST_COLORS.c];
+    expect(new Set(bodies).size).toBe(3);
   });
 });
