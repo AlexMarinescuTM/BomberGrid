@@ -7,6 +7,8 @@ import {
   EXPLOSION_MS,
   MAX_BOMBS,
   MAX_LIVES,
+  PLAYER_MOVE_MS,
+  PLAYER_SPAWN,
   RESPAWN_INVULN_MS,
   START_BOMBS,
 } from "../src/bomberman.types";
@@ -1866,6 +1868,64 @@ describe("the power-up countdown", () => {
 
     act(() => vi.advanceTimersByTime(100 + FRAME_MS * 2));
     expect(result.current.activePowerUps).toHaveLength(0);
+  });
+});
+
+describe("holding a direction key walks at the same pace on any refresh rate", () => {
+  /**
+   * Swaps the fake timers' 60Hz requestAnimationFrame for one that fires at
+   * `hz`. Each frame lands on the first whole millisecond at or after its
+   * ideal time, as Date.now() would report it on a real panel. It is built on
+   * the fake setTimeout, so vi.advanceTimersByTime drives it like everything
+   * else. Returns the longest gap between two frames, in whole milliseconds.
+   */
+  function displayAt(hz: number) {
+    const start = Date.now();
+    let frame = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const now = Date.now();
+      // the next frame boundary after now, even if the loop sat idle a while
+      frame = Math.max(frame + 1, Math.floor(((now - start) * hz) / 1000) + 1);
+      const at = start + Math.ceil((frame * 1000) / hz);
+      return setTimeout(() => cb(at), at - now);
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    return Math.ceil(1000 / hz);
+  }
+
+  // Each step is due exactly PLAYER_MOVE_MS after the one before, counted from
+  // the keypress, and must land on the first frame at or after that. The bug
+  // this pins counted each step from the frame that took the last one instead,
+  // so every step carried up to a frame of slack and the walk slowed to about
+  // 133ms a step at 60Hz and 125ms at 144Hz. (At 75Hz, 120ms is exactly nine
+  // frames, which is why it never showed up there.)
+  it.each([60, 75, 90, 120, 144, 165, 240])("at %iHz", (hz) => {
+    const frameGap = displayAt(hz);
+    try {
+      // a straight corridor along the top row, with room for ten steps right
+      vi.mocked(makeGrid).mockReturnValue(
+        testGrid(Array.from({ length: 11 }, (_, i) => ({ x: PLAYER_SPAWN.x + i, y: PLAYER_SPAWN.y })))
+      );
+      vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+      const { result } = renderHook(() => useBombermanGame());
+      const x = () => result.current.player.x;
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+      });
+      expect(x()).toBe(PLAYER_SPAWN.x + 1); // the press itself steps at once
+
+      for (let step = 1; step <= 9; step++) {
+        const due = step * PLAYER_MOVE_MS; // the press was at t = 0
+        act(() => vi.advanceTimersByTime(due - 1 - Date.now()));
+        expect(x(), `step ${step} came before ${due}ms`).toBe(PLAYER_SPAWN.x + step);
+        act(() => vi.advanceTimersByTime(due + frameGap - Date.now()));
+        expect(x(), `step ${step} was not taken within a frame of ${due}ms`).toBe(PLAYER_SPAWN.x + step + 1);
+      }
+    } finally {
+      cleanup(); // unmount while the stub still owns the pending frame
+      vi.unstubAllGlobals();
+    }
   });
 });
 

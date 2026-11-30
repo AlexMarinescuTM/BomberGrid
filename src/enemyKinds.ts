@@ -75,8 +75,9 @@ export function canEnemyEnter(
 }
 
 /**
- * When an enemy's next step is due, carried on from the previous deadline so
- * the cadence does not drift by however late the frame that noticed it was.
+ * When the next step is due (an enemy's, or the player's while a direction key
+ * is held), carried on from the previous deadline so the cadence does not
+ * drift by however late the frame that noticed it was.
  * If it is a whole step or more behind -- a backgrounded tab stops the frame
  * loop while the clock runs on -- it takes one step and starts again from now,
  * rather than replaying the backlog and teleporting across the board.
