@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COLS,
+  CRATE_CHANCE,
   MAX_LIVES,
   ROWS,
 } from "../src/bomberman.types";
@@ -11,6 +12,7 @@ import {
   DIFFICULTY_IDS,
   GRID_SIZES,
   GRID_SIZE_IDS,
+  STAGES_PER_DIFFICULTY,
 } from "../src/gameSettings";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
 
@@ -37,6 +39,42 @@ describe("GRID_SIZES", () => {
     for (const id of GRID_SIZE_IDS) {
       expect(GRID_SIZES[id].cols).toBeGreaterThanOrEqual(9);
       expect(GRID_SIZES[id].rows).toBeGreaterThanOrEqual(7);
+    }
+  });
+});
+
+describe("how many crates each grid size scatters", () => {
+  it("the small board keeps the original density", () => {
+    expect(CRATE_CHANCE).toBe(0.62);
+    expect(GRID_SIZES.small.crateChance).toBe(CRATE_CHANCE);
+  });
+
+  it("the medium and large boards scatter 30% fewer", () => {
+    expect(GRID_SIZES.medium.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
+    expect(GRID_SIZES.large.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
+  });
+});
+
+describe("stages", () => {
+  it("every difficulty has 3 stages", () => {
+    expect(STAGES_PER_DIFFICULTY).toBe(3);
+  });
+});
+
+describe("how often each difficulty drops the shield", () => {
+  it("easy and normal drop 30% fewer shields; hard keeps the even share", () => {
+    expect(DIFFICULTIES.easy.shieldDropFactor).toBe(0.7);
+    expect(DIFFICULTIES.normal.shieldDropFactor).toBe(0.7);
+    expect(DIFFICULTIES.hard.shieldDropFactor).toBe(1);
+  });
+
+  // The odds behind the factor only hold between 0 and 1: above 1 the roaming
+  // power-up's share of shields passes 100% (at 1.5) and the others' goes
+  // negative. So it can make shields rarer, never more common.
+  it("every difficulty keeps it between 0 and 1", () => {
+    for (const id of DIFFICULTY_IDS) {
+      expect(DIFFICULTIES[id].shieldDropFactor).toBeGreaterThan(0);
+      expect(DIFFICULTIES[id].shieldDropFactor).toBeLessThanOrEqual(1);
     }
   });
 });

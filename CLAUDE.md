@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A browser Bomberman clone: React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
+Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
 
 ## Commands
 
@@ -58,22 +58,34 @@ Notes:
 
 `App.tsx` switches between three screens (`Menu`, `Bomberman`, an exit screen) inside `GameShell`. Every screen is a fixed **800×600** (`layout.ts`); `GameShell` scales that one screen to the window by a whole-number factor so the pixel art stays crisp. Nothing measures the DOM or the viewport: every chrome row has a declared height, and the board gets exactly what's left. The grid-size setting changes **tile size, not window size** (`cellSizeFor`).
 
+**The menu** (`Menu.tsx`):
+- The main buttons are PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT. Each of the middle three opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
+- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below).
+- Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
+- **Progress is the one thing saved.** Settings are not saved.
+  - `App` loads progress from `localStorage` on start.
+  - When `Bomberman` reports a cleared stage through `onStageCleared`, `App` saves only if that stage is a new best for the difficulty.
+  - **Several tabs share the one save.** A clear is applied to the save as it stands now (re-read with `loadProgress()`), never to the tab's own copy, so it can't wipe another tab's progress or undo its reset. A `storage` event listener keeps the menu in step with other tabs.
+  - `Bomberman` re-reports a cleared stage whenever `onStageCleared` changes identity.
+    - `App` keeps that callback stable for the round (`useCallback` on the difficulty), and leaves state untouched when the progress didn't change (`isSameProgress`).
+    - Removing both turns a cleared stage into an infinite report → re-render → report loop. That was checked: the test run hangs rather than failing, so CI would hang too.
+
 ### Game logic vs rendering
 
-- **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, pause, restart. It also listens for the gameplay keys (arrows/WASD, Space).
+- **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`, `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress).
 
 ### Conventions the hook depends on (read before changing it)
 
-- **One animation-frame loop.** `frameLoop.ts` runs a single shared `requestAnimationFrame` pump; the hook subscribes with `useFrame` (every frame) and `useFrameInterval` (a fixed ms cadence). Every deadline is wall-clock `Date.now()`, so a faster monitor buys sampling resolution, never speed.
-- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `nextMoveAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `restart()` resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
+- **One animation-frame loop.** `frameLoop.ts` runs a single shared `requestAnimationFrame` pump; the hook subscribes with `useFrame` (every frame) and `useFrameInterval` (a fixed ms cadence). Every deadline is wall-clock `Date.now()`, so a faster monitor buys sampling resolution, never speed. A **repeating** deadline (enemy steps, the held-key walk) is scheduled from the previous deadline with `nextStepDue`, never from the frame's `now`: `now + period` adds up to a frame of slack to every step, which made the player walk slower at 60Hz than at 75Hz. V-Sync isn't a setting: the browser always ties `requestAnimationFrame` to the display.
+- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `nextMoveAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `startStage()` (behind both `restart()` and `nextStage()`) resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
 - **State + ref mirrors.** Timed callbacks read refs (`xRef.current`), not render-time state, and writes publish to the ref synchronously *before* `setState`. Several things can happen inside one tick (a bomb placed while an enemy decides, chained detonations), and each must see the previous one's result. The `react-hooks/refs` lint errors come from this idiom and are accepted.
 - **Keep updaters pure.** `main.tsx` uses StrictMode, which double-invokes state updaters. Randomness, drops and sounds are computed *outside* updaters (see `detonate` and the death sweeper), otherwise they happen twice.
 - **Randomness is injectable.** Pure functions take an optional `roll = Math.random` so tests can force outcomes.
 - **Every enemy keeps its own clock.** There is no shared enemy tick. Each enemy steps when its `nextMoveAt` comes due, and records how long that step takes in `moveMs`, which depends on its type and on whether the step passes through a crate. The contact check and the render both tween over `moveMs`. `makeEnemies` is pure and leaves the clock unset; `armEnemies` in the hook starts it at round start and on restart.
 - **Contact uses on-screen positions.** Logical position jumps to the next tile instantly while the sprite glides there; a catch is judged on the tweened positions with sub-tile hitboxes (`collision.ts`).
-- **A tile holds one thing.** Drops never stack: death drops sidestep to a free neighbour (`placeDeathDrops`), and roaming spawns avoid occupied tiles, including enemies still burning.
+- **A tile holds one thing.** Drops never stack: death drops sidestep to a free neighbour (`placeDeathDrops`), and roaming spawns avoid occupied tiles, including enemies still burning. The exit door counts as occupied for both, and its crate drops nothing.
 - **Pause freezes CSS too.** The screen root gets `.px-frozen` while paused, stopping every CSS animation (fuses, death animations); the PAUSED label is exempt.
 
 ### Sound
@@ -85,7 +97,7 @@ Notes:
 All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images).
 
 - **Three sizes of art:**
-  - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops). Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
+  - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
   - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip.
   - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
 - **The 16-bit style** (everything follows it):
@@ -108,11 +120,20 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
 
 Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `powerUps.ts` and `gameSettings.ts`.
 
+- **A round ends through the exit door, and only through it.**
+  - The door hides under one random crate (`chooseDoorTile` in `gridGeneration.ts`), picked afresh every round. `makeGrid` always leaves at least one crate so there is somewhere to hide it.
+  - Blowing up that crate reveals the door, shut. It opens once every enemy is dead, meaning finished burning, not just hit, so the stage-clear overlay never covers a death animation.
+  - Walking onto the open door clears the stage. So does standing in the doorway when the last enemy burns out. Killing every enemy no longer ends the round by itself.
+  - The door's crate drops nothing (it gives up the door instead), and no drop or roaming power-up ever lands on the door. Blasts, bombs, enemies and the player all pass over it. The owner chose "opens once the enemies are gone" over "works at any time".
 - **Bombs are capacity, not ammo.** Start at `START_BOMBS` (1) on the board at once; a bomb frees its slot when it detonates, so the player can never run out (there is no soft-lock rescue any more). Each bomb pickup raises capacity by one up to `MAX_BOMBS` (5). Capacity is kept through a death and reset by a new round. The HUD draws one bomb per slot, dimmed while that bomb is on the board.
 - **Crate drops:** one roll per crate, 1/3 for *anything*, split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
 - **Every killed enemy drops a power-up.** First a heart is rolled: hearts come only from kills, only while lives < `MAX_LIVES` (3), at 1/4 easy, 2/4 normal, 3/4 hard (hard is deliberately the most generous).
 - **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
-- **Respawn grace:** 3s of invulnerability after respawning, shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
+- **Fewer shields on easy and normal.** `shieldDropFactor` in `DIFFICULTIES` scales the shield against an even share of the power-ups: 0.7 on easy and normal (30% fewer shields), 1 on hard (unchanged). Blast and kick split the difference, so it never changes *whether* something drops, only which kind.
+  - It applies to every source: crates, enemy kills and the roaming power-up, all through `pickPowerUpKind` (`powerUps.ts`).
+  - The roaming power-up never repeats a kind, which pulls the long run back towards shields. `nextRoamingKind` corrects for that, so shields there are 30% fewer over a round too. Without the correction, 0.7 would only cut them by about 22%. A test pins the long-run share.
+- **Fewer crates on the bigger boards.** Each free tile starts as a crate at `CRATE_CHANCE` (0.62) on the small board. Medium and large scatter 30% fewer (`crateChance` in `GRID_SIZES`, passed to `makeGrid`). Every board still gets at least one, for the exit door.
+- **Respawn grace:** 3s of invulnerability after respawning from any death. Neither enemies nor blasts can hurt the player during it (`hitPlayer` bails out for both). It's shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
 - **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
 - **Three enemy types** (`enemyKinds.ts`), all killed by a single blast:
 
@@ -130,21 +151,40 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - hard: 2× Type 2 + 2× Type 3
 
   The owner specified only that Type 1 appears on easy and normal, not on hard; the rest of this lineup was a judgement call, pinned by a test. Hard has no Type 1, but its 380ms is still the base its types scale from, so hard's enemies (345ms and 317ms) are faster than they were before the types existed.
+- **Three stages per difficulty** (`STAGES_PER_DIFFICULTY` in `gameSettings.ts`). Clearing all three is finishing the game on that difficulty. The owner chose each of these over the alternatives:
+  - **Every stage starts fresh:** a new board and door, the difficulty's usual enemy lineup and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
+  - **A cleared stage** shows "STAGE n CLEAR" with NEXT STAGE. The HUD shows `STAGE n/3`.
+  - **A game over on any stage** goes back to stage 1: PLAY AGAIN restarts the difficulty, and `nextStage()` refuses to move on after a loss.
+  - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1).
+- **Progress** (the menu's PROGRESS screen): for each difficulty, the most of its stages the player has cleared, shown as `n/3`, plus COMPLETE at 3/3.
+  - It's the player's best, so a shorter run later never lowers it.
+  - It's saved in the browser, so it's still there next visit.
+  - RESET PROGRESS on that screen wipes it back to 0/3 everywhere, saved that way.
+    - It always asks first ("RESET ALL PROGRESS?" YES / NO).
+    - While it asks, BACK and Escape cancel the question rather than leaving the screen.
+    - The button is dimmed and disabled while nothing has been cleared.
+  - The owner chose a PROGRESS screen behind its own button over showing it on the main menu, and stages-per-difficulty over a simple finished/not-finished mark.
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
 
 - Two Vitest projects (`vitest.config.ts`): `*.test.ts` run in **node** (pure logic), `*.test.tsx` in **jsdom** (anything rendering React).
-- `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`), and uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame.
+- `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`). `chooseDoorTile` is mocked to return null, so a test has no exit door unless it places one; a door placed on an open tile is uncovered from the start. `testEnemies` always returns three enemies, so a test that needs the door open must mark the unused ones `dead`. It uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame. The "same pace on any refresh rate" tests swap the fake 60Hz frames for another rate with `displayAt(hz)` (built on the fake `setTimeout`) and check the held-key walk at 60–240Hz; reuse it for anything else that must not depend on the monitor.
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
+  - The settings are behind OPTIONS, so tests pick them with `inOptions(...)`, which opens OPTIONS, picks, and goes BACK.
+  - `localStorage` is cleared before each test, so saved progress never leaks between tests.
+  - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
+- `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
+- `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
+- **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
 - The "HUD hearts" tests read the hearts row by its accessible name (`Lives: 2 of 3`) and count lit and dim hearts by their colour: a full row at full lives, hard starting a heart down, and a heart dimming when the player is hit.
 - Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.
 
 ## Known open items
 
-- **Lint:** 20 pre-existing problems: 16 `react-hooks/refs` (the ref-mirror idiom above), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
+- **Lint:** 21 known problems: 17 `react-hooks/refs` (the ref-mirror idiom above; the exit door's `doorRef` mirror is the 17th), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
 - **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
 - **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.
 - `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/bomb svg/bomb.jfif` and `public/icons.svg` are Vite-template leftovers that nothing references.

@@ -22,7 +22,7 @@ import type {
   PlayerDeath,
   Pos,
 } from "./bomberman.types";
-import { makeEnemies, makeGrid } from "./gridGeneration";
+import { chooseDoorTile, makeEnemies, makeGrid } from "./gridGeneration";
 import { chooseCrateDrops } from "./bombPickups";
 import {
   CRATE_BREAK_MS,
@@ -52,7 +52,7 @@ import {
   nextRoamingKind,
   swapRoamingDrop,
 } from "./roamingPowerUps";
-import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES } from "./gameSettings";
+import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES, STAGES_PER_DIFFICULTY } from "./gameSettings";
 import type { GameSettings } from "./gameSettings";
 import { cellSizeFor } from "./layout";
 import { useFrame, useFrameInterval } from "./frameLoop";
@@ -88,8 +88,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const cell = cellSizeFor(settings.gridSize);
 
   const initialGridRef = useRef<CellType[][] | null>(null);
-  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows);
+  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance);
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
+  // The crate the exit door hides under, fixed for the round (restart picks a
+  // new one). Hidden while that crate stands -- see "the exit door" below.
+  const [door, setDoor] = useState<Pos | null>(() => chooseDoorTile(grid));
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
   const [enemies, setEnemies] = useState<Enemy[]>(() =>
     armEnemies(makeEnemies(initialGridRef.current!, difficulty.enemies), Date.now(), difficulty.enemyMoveMs)
@@ -108,7 +111,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const [explosions, setExplosions] = useState<Explosion[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
   const [lives, setLives] = useState(difficulty.lives);
+  // "won" is this stage cleared; the last stage cleared is the difficulty finished
   const [status, setStatus] = useState<"playing" | "won" | "lost">("playing");
+  // which of the difficulty's STAGES_PER_DIFFICULTY stages this is, from 1
+  const [stage, setStage] = useState(1);
   const [flash, setFlash] = useState(false);
   // While playerDeath is set the player is mid-animation: frozen, harmless to
   // touch again, and not yet moved back to spawn. respawnKey remounts the
@@ -132,6 +138,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const idCounter = useRef(0);
   const gridRef = useRef(grid);
   gridRef.current = grid;
+  const doorRef = useRef(door);
+  doorRef.current = door;
   const playerRef = useRef(player);
   playerRef.current = player;
   const statusRef = useRef(status);
@@ -223,10 +231,15 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     [stepPlayer, stopRepeat]
   );
 
+  // The next step is counted from when this one was *due*, not from the frame
+  // that noticed it. Counting from the frame added up to a frame of slack to
+  // every step, so walking speed depended on the monitor: about 133ms a step
+  // at 60Hz and 125ms at 144Hz instead of PLAYER_MOVE_MS. nextStepDue is the
+  // same rule the enemies walk by, backlog guard included.
   useFrame((now) => {
     const dir = repeatDirRef.current;
     if (!dir || now < repeatDueRef.current) return;
-    repeatDueRef.current = now + PLAYER_MOVE_MS;
+    repeatDueRef.current = nextStepDue(repeatDueRef.current, now, PLAYER_MOVE_MS);
     stepPlayer(dir);
   }, status === "playing" && !paused);
 
@@ -559,12 +572,16 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // Roll each destroyed crate for a bomb pickup or a power-up. Bomb pickups
     // only while there is a slot left for each one to fill -- counting the ones
     // already lying on the board -- since collecting one past the cap does nothing.
+    // The door's own crate drops nothing: it gives up the door instead, and a
+    // tile holds one thing.
+    const door = doorRef.current;
     const crateDrops = chooseCrateDrops({
-      brickCells: cells.filter((c) => c.wasBrick),
+      brickCells: cells.filter((c) => c.wasBrick && !(door && c.x === door.x && c.y === door.y)),
       bombPickupBudget: Math.max(
         0,
         MAX_BOMBS - bombCapacityRef.current - survivingPickups.length
       ),
+      shieldFactor: difficulty.shieldDropFactor,
     });
 
     const newPickups: Pickup[] = [];
@@ -595,7 +612,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const nextPickups = [...survivingPickups, ...newPickups];
     pickupsRef.current = nextPickups;
     setPickups(nextPickups);
-  }, [cell]);
+  }, [cell, difficulty]);
 
   // --- bomb fuse -> explosion ---
   // detonate() is deliberately called outside any state updater: updaters must be
@@ -809,6 +826,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         ...enemiesRef.current
           .filter((e) => e.state !== "dead")
           .map((e) => ({ x: e.x, y: e.y })),
+        // the exit door, once revealed (while hidden it is a crate anyway)
+        ...(doorRef.current ? [doorRef.current] : []),
       ];
 
       const tile = chooseRoamingTile({
@@ -818,7 +837,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       });
       if (!tile) return; // board is full right now; try again next tick
 
-      const kind = nextRoamingKind(roamingKindRef.current);
+      const kind = nextRoamingKind(roamingKindRef.current, Math.random, difficulty.shieldDropFactor);
       idCounter.current += 1;
       const drop: PowerUpDrop = {
         id: idCounter.current,
@@ -880,15 +899,32 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     invulnerableUntil > 0 && !paused
   );
 
-  // --- win check: hold off until every incineration has finished so the
-  // victory overlay doesn't cover the last enemy's death animation ---
+  // --- the exit door: the only way to finish a round ---
+  // Hidden while its crate stands, and revealed when a blast clears it. It
+  // opens once every enemy is dead -- finished burning, not just hit, so the
+  // victory overlay never covers a death animation. Killing them all no
+  // longer ends the round by itself: the player then has to reach the door.
+  const doorRevealed = door !== null && grid[door.y]?.[door.x] !== "brick";
+  const doorOpen = doorRevealed && enemies.every((e) => e.state === "dead");
+
+  // --- win check: the player in the open doorway ---
+  // Re-checked whenever the door could open or the player could arrive, so
+  // standing in the doorway as the last enemy finishes burning counts too.
+  //
+  // The guards read the refs, not just this render's state: a frame can run
+  // between the render this effect belongs to and the effect itself, and a
+  // bomb going off in it kills the player before they made it through. And
+  // the win is published to statusRef before setStatus, like every other
+  // write: the frame loops read the ref, and one landing before the next
+  // render would otherwise still see "playing" -- letting a bomb kill the
+  // player behind the STAGE CLEAR overlay and turn it into GAME OVER.
   useEffect(() => {
-    if (status !== "playing") return;
-    if (playerDeath) return;
-    if (enemies.every((e) => e.state === "dead")) {
-      setStatus("won");
-    }
-  }, [enemies, status, playerDeath]);
+    if (status !== "playing" || playerDeath || !doorOpen || !door) return;
+    if (statusRef.current !== "playing" || playerDeathRef.current) return;
+    if (player.x !== door.x || player.y !== door.y) return;
+    statusRef.current = "won";
+    setStatus("won");
+  }, [status, playerDeath, doorOpen, door, player]);
 
   // --- death sweeper: retires finished death animations ---
   // Only runs while something is actually dying. Driven off timestamps rather
@@ -925,6 +961,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
           ...powerUpDropsRef.current,
           ...pickupsRef.current,
           ...bombsRef.current,
+          ...(doorRef.current ? [doorRef.current] : []),
         ];
         const placed = placeDeathDrops(
           finished,
@@ -938,7 +975,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
             chance: difficulty.heartDropChance,
           })
             ? ("heart" as const)
-            : rollEnemyDrop();
+            : rollEnemyDrop(Math.random, difficulty.shieldDropFactor);
           idCounter.current += 1;
           drops.push({
             id: idCounter.current,
@@ -960,6 +997,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         playerDeathRef.current = null;
         setPlayerDeath(null);
         if (livesRef.current <= 0) {
+          statusRef.current = "lost"; // synchronous, before setStatus -- see the win check
           setStatus("lost");
         } else {
           // teleport home: no slide, so contact tests don't tween across the board
@@ -979,9 +1017,15 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     (playerDeath !== null || hasDyingEnemy) && !paused
   );
 
-  const restart = useCallback(() => {
-    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows); // fresh procedural board every round
+  /**
+   * Starts stage `n` from scratch: a new board with a new door, the
+   * difficulty's enemies, full lives and one bomb. Every stage starts fresh,
+   * so this is all a stage change does beyond the stage number itself.
+   */
+  const startStage = useCallback((n: number) => {
+    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance); // fresh procedural board every round
     const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
+    const newDoor = chooseDoorTile(newGrid); // the door hides somewhere new each round
 
     // Every ref is re-pointed synchronously, not just left to the next render.
     // Timers already in flight (the bomb fuse, the enemy AI, the contact check)
@@ -989,6 +1033,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // previous round -- including detonating a leftover bomb against the *old*
     // grid and writing that stale board straight back over the new one.
     gridRef.current = newGrid;
+    doorRef.current = newDoor;
     enemiesRef.current = newEnemies;
     bombsRef.current = [];
     pickupsRef.current = [];
@@ -1011,6 +1056,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     roamingKindRef.current = null;
 
     setGrid(newGrid);
+    setDoor(newDoor);
     setPlayer(PLAYER_SPAWN);
     setEnemies(newEnemies);
     setBombs([]);
@@ -1028,8 +1074,21 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // bumps the render keys so entities remount at their spawns rather than
     // gliding there from wherever the last round left them
     setRoundKey((k) => k + 1);
+    setStage(n);
     setStatus("playing");
   }, [gridConfig, difficulty]);
+
+  /** PLAY AGAIN: the difficulty over from stage 1, after a game over or after the last stage. */
+  const restart = useCallback(() => startStage(1), [startStage]);
+
+  /**
+   * NEXT STAGE: on to the next one, but only once this stage is cleared and
+   * there is a next one -- clearing the last stage finishes the difficulty.
+   */
+  const nextStage = useCallback(() => {
+    if (status !== "won" || stage >= STAGES_PER_DIFFICULTY) return;
+    startStage(stage + 1);
+  }, [startStage, status, stage]);
 
   // Pauses or resumes the whole simulation -- for a "quit?" confirmation, or
   // any other UI that needs the board to hold perfectly still while it's up.
@@ -1104,6 +1163,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
   return {
     grid,
+    /** The exit door once its crate is gone, and whether it has opened; null while hidden. */
+    door: door && doorRevealed ? { x: door.x, y: door.y, open: doorOpen } : null,
     player,
     enemies,
     bombs,
@@ -1123,7 +1184,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     invulnerable: invulnerableUntil > 0,
     respawnKey,
     roundKey,
+    /** Which stage this is, from 1 to STAGES_PER_DIFFICULTY. */
+    stage,
     restart,
+    nextStage,
     paused,
     setPaused,
   };

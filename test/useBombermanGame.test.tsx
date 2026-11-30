@@ -7,6 +7,8 @@ import {
   EXPLOSION_MS,
   MAX_BOMBS,
   MAX_LIVES,
+  PLAYER_MOVE_MS,
+  PLAYER_SPAWN,
   RESPAWN_INVULN_MS,
   START_BOMBS,
 } from "../src/bomberman.types";
@@ -16,23 +18,27 @@ import * as bombPickups from "../src/bombPickups";
 import * as enemyAI from "../src/enemyAI";
 import * as sfx from "../src/sfx";
 import { BOMB_KICK_MS } from "../src/bombKick";
+import * as powerUps from "../src/powerUps";
 import { POWERUP_KINDS } from "../src/powerUps";
 import * as roamingPowerUps from "../src/roamingPowerUps";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
-import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
+import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES, STAGES_PER_DIFFICULTY } from "../src/gameSettings";
 import { enemyChaseChance, enemyStepMs } from "../src/enemyKinds";
 import type { EnemyKind } from "../src/enemyKinds";
 
 // The hook creates its own board via gridGeneration, with random crate
 // placement -- unusable for assertions that need a known layout. Mocked so
 // every test controls exactly what tiles exist and where enemies start.
+// The exit door is mocked too: no door unless a test places one, so a test's
+// crates are just crates.
 vi.mock("../src/gridGeneration", () => ({
   makeGrid: vi.fn(),
   makeEnemies: vi.fn(),
+  chooseDoorTile: vi.fn(() => null),
   nearestEmptyCell: (_grid: unknown, from: unknown) => from,
 }));
 
-import { makeEnemies, makeGrid } from "../src/gridGeneration";
+import { chooseDoorTile, makeEnemies, makeGrid } from "../src/gridGeneration";
 import { useBombermanGame } from "../src/useBombermanGame";
 
 // The hook exposes no imperative placeBomb()/stepPlayer() -- it wires its own
@@ -112,6 +118,7 @@ beforeEach(() => {
   vi.setSystemTime(0);
   vi.mocked(makeGrid).mockReset();
   vi.mocked(makeEnemies).mockReset();
+  vi.mocked(chooseDoorTile).mockReset().mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -130,7 +137,7 @@ describe("menu-selected settings", () => {
     expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
     // these test enemies are all Type 1, so they walk at the difficulty's own pace
     expect(result.current.enemies[0].moveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
     expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies);
   });
 
@@ -142,11 +149,11 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "large", difficulty: "normal" })
     );
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
 
     vi.mocked(makeGrid).mockClear();
     act(() => result.current.restart());
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
   });
 
   it("passes the selected difficulty's enemy types to makeEnemies, at mount and on restart", () => {
@@ -326,6 +333,23 @@ describe("respawn invulnerability", () => {
     advanceGame(RESPAWN_INVULN_MS + 100);
     expect(result.current.invulnerable).toBe(false);
     expect(result.current.lives).toBeLessThan(livesAfterFirst); // it can hurt again
+  });
+
+  it("shrugs off a blast during the grace period too, not just enemies", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(FRAME_MS); // killed by the enemy standing on spawn
+    advanceGame(DEATH_ANIM_MS + 100); // respawned, grace begins
+    const lives = result.current.lives;
+    expect(result.current.invulnerable).toBe(true);
+
+    pressSpace(); // a bomb at the player's own feet
+    advanceGame(BOMB_FUSE_MS + 200); // it goes off well inside the grace
+    // the blast did cover spawn -- it caught the enemy standing there
+    expect(result.current.enemies[0].state).toBe("dying");
+    // but not the player
+    expect(result.current.playerDeath).toBeNull();
+    expect(result.current.lives).toBe(lives);
   });
 
   it("does not burn through the grace period while the game is paused", () => {
@@ -1459,15 +1483,337 @@ describe("roaming power-ups", () => {
 
   it("stops once the round is over", () => {
     vi.mocked(makeGrid).mockReturnValue(roamingGrid());
-    // no enemies alive -> the win check ends the round immediately
+    // no enemies alive, so the door is open, and it is one step east
     vi.mocked(makeEnemies).mockReturnValue(
       testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }])
     );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
     const { result } = renderHook(() => useBombermanGame());
+    pressKeyTap("ArrowRight"); // through the door
     expect(result.current.status).toBe("won");
 
     advanceGame(ROAMING_POWERUP_MS * 3);
     expect(result.current.powerUpDrops).toHaveLength(0);
+  });
+});
+
+describe("the exit door", () => {
+  /**
+   * Spawn (1,1), the door's crate east of it at (2,1), and a spur south to
+   * retreat down so the player survives their own bomb.
+   */
+  const doorGrid = () =>
+    testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }]);
+  const DOOR = { x: 2, y: 1 };
+  const allDead = () => testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }]);
+
+  /** Bombs the crate east of spawn and retreats out of range until it has gone off. */
+  function blowTheCrate() {
+    pressSpace(); // bomb on (1,1)
+    pressKeyTap("ArrowDown"); // (1,2) -- still in the blast
+    pressKeyTap("ArrowDown"); // (1,3) -- clear of it
+    advanceGame(BOMB_FUSE_MS + 200);
+  }
+  /** Back from (1,3) to spawn, then east into the doorway. */
+  function walkIntoTheDoor() {
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowRight");
+  }
+
+  it("is hidden while its crate stands", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(500);
+    expect(result.current.door).toBeNull();
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("killing every enemy no longer ends the round by itself", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead()); // nothing left to kill
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR); // but the door is still in its crate
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(2000);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("is revealed when a blast breaks its crate, and stays shut while any enemy is left", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies()); // alive, parked off the board
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(result.current.door).toEqual({ x: 2, y: 1, open: false });
+
+    walkIntoTheDoor(); // a shut door is just floor
+    expect(result.current.player).toEqual(DOOR);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("its crate drops nothing: it gives up the door instead", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const chooseCrateDrops = vi.spyOn(bombPickups, "chooseCrateDrops");
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(chooseCrateDrops).toHaveBeenCalledWith(expect.objectContaining({ brickCells: [] }));
+    expect(result.current.pickups).toHaveLength(0);
+    expect(result.current.powerUpDrops).toHaveLength(0);
+  });
+
+  it("with every enemy dead it opens, and walking through it wins the round", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(result.current.door).toEqual({ x: 2, y: 1, open: true });
+    expect(result.current.status).toBe("playing"); // not until the player is in it
+
+    walkIntoTheDoor();
+    expect(result.current.status).toBe("won");
+  });
+
+  it("opens only once the last enemy has finished burning -- and standing in it then wins", () => {
+    // the door is already uncovered at (1,3), at the end of the retreat; the
+    // last enemy is sealed into (2,1), so the bomb on spawn is a certain kill
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }, { state: "dead" }, { state: "dead" }])
+    );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 1, y: 3 });
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.door).toEqual({ x: 1, y: 3, open: false });
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown"); // into the shut doorway
+    advanceGame(BOMB_FUSE_MS + 200); // the enemy is hit and starts burning
+    expect(result.current.enemies[0].state).toBe("dying");
+    expect(result.current.door?.open).toBe(false); // burning is not gone
+    expect(result.current.status).toBe("playing");
+
+    advanceGame(DEATH_ANIM_MS + 100); // it burns out
+    expect(result.current.door?.open).toBe(true);
+    expect(result.current.status).toBe("won"); // already standing in it
+  });
+
+  it("a restart hides a new door", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+    blowTheCrate();
+    expect(result.current.door).not.toBeNull();
+
+    const freshGrid = doorGrid();
+    vi.mocked(makeGrid).mockReturnValue(freshGrid);
+    vi.mocked(chooseDoorTile).mockClear();
+    act(() => result.current.restart());
+
+    expect(chooseDoorTile).toHaveBeenCalledWith(freshGrid); // chosen afresh, on the new board
+    expect(result.current.door).toBeNull(); // back under a crate
+  });
+
+  it("a roaming power-up never appears on it", () => {
+    // spawn and the uncovered door are the only floor, and the player is on spawn
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS * 2);
+    expect(result.current.powerUpDrops).toHaveLength(0); // nowhere left to put one
+  });
+
+  it("an enemy killed in the doorway drops its power-up beside it, not on it", () => {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 }); // the enemy stands in the doorway
+    const { result } = renderHook(() => useBombermanGame());
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200);
+    advanceGame(DEATH_ANIM_MS + 100);
+
+    expect(result.current.powerUpDrops).toHaveLength(1);
+    expect(result.current.powerUpDrops[0]).toMatchObject({ x: 1, y: 1 }); // sidestepped west
+  });
+});
+
+describe("stages", () => {
+  /**
+   * Spawn (1,1) with the door already uncovered beside it at (2,1), and every
+   * enemy dead, so the door is open and one step east clears a stage. The
+   * mocks hand back the same board and door every stage.
+   */
+  function setUpOpenDoorBesideSpawn() {
+    vi.mocked(makeGrid).mockImplementation(() => testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }])
+    );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+  }
+  const clearStage = () => pressKeyTap("ArrowRight"); // through the open door
+  /** Burns the player with their own bomb, then waits out the death animation. */
+  function bombYourself() {
+    pressSpace();
+    advanceGame(BOMB_FUSE_MS + 200);
+    advanceGame(DEATH_ANIM_MS + 100);
+  }
+
+  it("there are 3, and a round starts on the first", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    expect(STAGES_PER_DIFFICULTY).toBe(3);
+    expect(result.current.stage).toBe(1);
+  });
+
+  it("clearing a stage then NEXT STAGE starts the next one fresh, on a new board", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    const startingLives = result.current.lives;
+
+    bombYourself(); // a life down on stage 1...
+    expect(result.current.lives).toBe(startingLives - 1);
+    clearStage();
+    expect(result.current.status).toBe("won");
+    expect(result.current.stage).toBe(1);
+
+    vi.mocked(makeGrid).mockClear();
+    vi.mocked(chooseDoorTile).mockClear();
+    act(() => result.current.nextStage());
+
+    expect(result.current.stage).toBe(2);
+    expect(result.current.status).toBe("playing");
+    expect(makeGrid).toHaveBeenCalledTimes(1); // a new board
+    expect(chooseDoorTile).toHaveBeenCalledTimes(1); // with a new door
+    expect(result.current.player).toEqual({ x: 1, y: 1 }); // back at spawn
+    expect(result.current.lives).toBe(startingLives); // ...and every stage starts with full lives
+  });
+
+  it("clearing the last stage finishes the difficulty: there is no stage after it", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    for (let s = 1; s < STAGES_PER_DIFFICULTY; s++) {
+      clearStage();
+      act(() => result.current.nextStage());
+    }
+    expect(result.current.stage).toBe(STAGES_PER_DIFFICULTY);
+
+    clearStage();
+    expect(result.current.status).toBe("won");
+    act(() => result.current.nextStage()); // nothing to move on to
+    expect(result.current.stage).toBe(STAGES_PER_DIFFICULTY);
+    expect(result.current.status).toBe("won");
+
+    act(() => result.current.restart()); // PLAY AGAIN starts over
+    expect(result.current.stage).toBe(1);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("NEXT STAGE does nothing while the stage is still being played", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    act(() => result.current.nextStage());
+    expect(result.current.stage).toBe(1);
+  });
+
+  it("a game over on a later stage goes back to stage 1, not on to the next", () => {
+    setUpOpenDoorBesideSpawn();
+    // hard starts with 2 lives, so two deaths end the run
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty: "hard" }));
+    clearStage();
+    act(() => result.current.nextStage());
+    expect(result.current.stage).toBe(2);
+
+    bombYourself();
+    advanceGame(RESPAWN_INVULN_MS); // let the respawn grace run out
+    bombYourself();
+    expect(result.current.status).toBe("lost");
+
+    act(() => result.current.nextStage()); // losing never advances
+    expect(result.current.stage).toBe(2);
+    expect(result.current.status).toBe("lost");
+
+    act(() => result.current.restart()); // PLAY AGAIN
+    expect(result.current.stage).toBe(1);
+    expect(result.current.status).toBe("playing");
+    expect(result.current.lives).toBe(DIFFICULTIES.hard.lives);
+  });
+});
+
+// Easy and normal drop fewer shields than hard. The odds themselves are tested
+// in drops.test.ts and roamingPowerUps.test.ts; here it is that every source a
+// power-up can come from is told the difficulty's factor.
+describe("fewer shields on easy and normal", () => {
+  it.each(DIFFICULTY_IDS)("a crate's drop uses %s's shield factor", (difficulty) => {
+    // a crate east of spawn, and a spur south to retreat down
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const chooseCrateDrops = vi.spyOn(bombPickups, "chooseCrateDrops");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200);
+
+    expect(chooseCrateDrops).toHaveBeenCalledWith(
+      expect.objectContaining({ shieldFactor: DIFFICULTIES[difficulty].shieldDropFactor })
+    );
+  });
+
+  it.each(DIFFICULTY_IDS)("a killed enemy's drop uses %s's shield factor", (difficulty) => {
+    // an enemy sealed into (2,1), so the bomb on (1,1) is a certain kill
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0.999); // no heart, so the power-up roll happens
+    const rollEnemyDrop = vi.spyOn(powerUps, "rollEnemyDrop");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200); // the enemy starts burning
+    advanceGame(DEATH_ANIM_MS + 100); // and drops its power-up
+
+    expect(rollEnemyDrop).toHaveBeenCalledWith(
+      expect.any(Function),
+      DIFFICULTIES[difficulty].shieldDropFactor
+    );
+  });
+
+  it.each(DIFFICULTY_IDS)("the roaming power-up uses %s's shield factor", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const nextRoamingKind = vi.spyOn(roamingPowerUps, "nextRoamingKind");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    advanceGame(ROAMING_POWERUP_MS);
+
+    expect(nextRoamingKind).toHaveBeenCalledWith(
+      null,
+      expect.any(Function),
+      DIFFICULTIES[difficulty].shieldDropFactor
+    );
   });
 });
 
@@ -1522,6 +1868,64 @@ describe("the power-up countdown", () => {
 
     act(() => vi.advanceTimersByTime(100 + FRAME_MS * 2));
     expect(result.current.activePowerUps).toHaveLength(0);
+  });
+});
+
+describe("holding a direction key walks at the same pace on any refresh rate", () => {
+  /**
+   * Swaps the fake timers' 60Hz requestAnimationFrame for one that fires at
+   * `hz`. Each frame lands on the first whole millisecond at or after its
+   * ideal time, as Date.now() would report it on a real panel. It is built on
+   * the fake setTimeout, so vi.advanceTimersByTime drives it like everything
+   * else. Returns the longest gap between two frames, in whole milliseconds.
+   */
+  function displayAt(hz: number) {
+    const start = Date.now();
+    let frame = 0;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => {
+      const now = Date.now();
+      // the next frame boundary after now, even if the loop sat idle a while
+      frame = Math.max(frame + 1, Math.floor(((now - start) * hz) / 1000) + 1);
+      const at = start + Math.ceil((frame * 1000) / hz);
+      return setTimeout(() => cb(at), at - now);
+    });
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    return Math.ceil(1000 / hz);
+  }
+
+  // Each step is due exactly PLAYER_MOVE_MS after the one before, counted from
+  // the keypress, and must land on the first frame at or after that. The bug
+  // this pins counted each step from the frame that took the last one instead,
+  // so every step carried up to a frame of slack and the walk slowed to about
+  // 133ms a step at 60Hz and 125ms at 144Hz. (At 75Hz, 120ms is exactly nine
+  // frames, which is why it never showed up there.)
+  it.each([60, 75, 90, 120, 144, 165, 240])("at %iHz", (hz) => {
+    const frameGap = displayAt(hz);
+    try {
+      // a straight corridor along the top row, with room for ten steps right
+      vi.mocked(makeGrid).mockReturnValue(
+        testGrid(Array.from({ length: 11 }, (_, i) => ({ x: PLAYER_SPAWN.x + i, y: PLAYER_SPAWN.y })))
+      );
+      vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+      const { result } = renderHook(() => useBombermanGame());
+      const x = () => result.current.player.x;
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight" }));
+      });
+      expect(x()).toBe(PLAYER_SPAWN.x + 1); // the press itself steps at once
+
+      for (let step = 1; step <= 9; step++) {
+        const due = step * PLAYER_MOVE_MS; // the press was at t = 0
+        act(() => vi.advanceTimersByTime(due - 1 - Date.now()));
+        expect(x(), `step ${step} came before ${due}ms`).toBe(PLAYER_SPAWN.x + step);
+        act(() => vi.advanceTimersByTime(due + frameGap - Date.now()));
+        expect(x(), `step ${step} was not taken within a frame of ${due}ms`).toBe(PLAYER_SPAWN.x + step + 1);
+      }
+    } finally {
+      cleanup(); // unmount while the stub still owns the pending frame
+      vi.unstubAllGlobals();
+    }
   });
 });
 

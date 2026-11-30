@@ -10,6 +10,7 @@ import {
 } from "./bomberman.types";
 import type { ExplosionCell } from "./bomberman.types";
 import { useBombermanGame } from "./useBombermanGame";
+import { DIFFICULTIES, STAGES_PER_DIFFICULTY } from "./gameSettings";
 import type { AudioSettings, GameSettings } from "./gameSettings";
 import { setSoundEnabled } from "./sfx";
 import {
@@ -55,6 +56,9 @@ import {
   PAL,
   PICKUP_COLORS,
   PICKUP_SPRITE,
+  DOOR_COLORS,
+  DOOR_OPEN_SPRITE,
+  DOOR_SHUT_SPRITE,
   PIXEL_FONT,
   PLAYER_COLORS,
   PLAYER_IDLE_FRAMES,
@@ -279,15 +283,19 @@ export default function Bomberman({
   onBackToMenu,
   audioSettings,
   onChangeAudioSettings,
+  onStageCleared,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
   /** The menu's SOUND setting, which M toggles from in here too. */
   audioSettings: AudioSettings;
   onChangeAudioSettings: (next: AudioSettings) => void;
+  /** Told the stage number each time one is cleared, for the menu's progress. */
+  onStageCleared?: (stage: number) => void;
 }) {
   const {
     grid,
+    door,
     player,
     enemies,
     bombs,
@@ -306,10 +314,21 @@ export default function Bomberman({
     invulnerable,
     respawnKey,
     roundKey,
+    stage,
     restart,
+    nextStage,
     paused,
     setPaused,
   } = useBombermanGame(settings);
+  // the last stage cleared is the whole difficulty finished
+  const finishedDifficulty = status === "won" && stage === STAGES_PER_DIFFICULTY;
+
+  // Report each cleared stage, for the menu's progress. Recording one is
+  // idempotent (a best only ever goes up), so it is harmless if this runs
+  // again for the same stage.
+  useEffect(() => {
+    if (status === "won") onStageCleared?.(stage);
+  }, [status, stage, onStageCleared]);
 
   // The grid's own shape drives layout rather than the fixed COLS/ROWS
   // constants, since the menu's grid-size choice can make it any size.
@@ -480,7 +499,11 @@ export default function Bomberman({
           ))}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8, marginLeft: "auto" }}>
+        <div style={{ fontSize: 8, marginLeft: "auto", color: PAL.uiDim }}>
+          STAGE <span style={{ color: PAL.ui }}>{stage}/{STAGES_PER_DIFFICULTY}</span>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 8 }}>
           <PixelSprite rows={ENEMY_ICON_SPRITE} palette={ENEMY_ICON_COLORS} size={16} />
           <span>{enemies.filter((e) => e.state === "alive").length}</span>
         </div>
@@ -606,6 +629,29 @@ export default function Bomberman({
               </React.Fragment>
             );
           })
+        )}
+
+        {/* the exit door, once its crate is gone: under everything that stands
+            on the board, since bombs, enemies and the player all pass over it */}
+        {door && (
+          <div
+            role="img"
+            aria-label={door.open ? "Exit door, open" : "Exit door, shut"}
+            style={{
+              position: "absolute",
+              left: door.x * cell + spriteInset,
+              top: door.y * cell + spriteInset,
+              zIndex: 1,
+              // open, it glows, so it calls the player over from across the board
+              filter: door.open ? `drop-shadow(0 0 6px ${PAL.gold})` : undefined,
+            }}
+          >
+            <PixelSprite
+              rows={door.open ? DOOR_OPEN_SPRITE : DOOR_SHUT_SPRITE}
+              palette={DOOR_COLORS}
+              size={spritePx}
+            />
+          </div>
         )}
 
         {/* crates coming apart */}
@@ -815,7 +861,7 @@ export default function Bomberman({
       >
         ARROWS / WASD - MOVE &nbsp;&nbsp; SPACE - BOMB &nbsp;&nbsp; P - PAUSE &nbsp;&nbsp; M - MUTE &nbsp;&nbsp; ESC - QUIT
         <br />
-        BLAST THE BRICKS &nbsp;&nbsp; CLEAR THE GRID
+        BLAST THE CRATES &nbsp;&nbsp; FIND THE DOOR &nbsp;&nbsp; CLEAR ALL {STAGES_PER_DIFFICULTY} STAGES
       </div>
 
       {status !== "playing" && (
@@ -853,16 +899,33 @@ export default function Bomberman({
                 fontSize: 20,
                 lineHeight: 1.5,
                 letterSpacing: 2,
-                color: status === "won" ? PAL.green : PAL.red,
+                color: status === "lost" ? PAL.red : finishedDifficulty ? PAL.gold : PAL.green,
                 textShadow: `3px 3px 0 ${PAL.ink}`,
               }}
             >
-              {status === "won" ? "GRID CLEARED" : "GAME OVER"}
+              {status === "lost"
+                ? "GAME OVER"
+                : finishedDifficulty
+                  ? `${DIFFICULTIES[settings.difficulty].label} COMPLETE`
+                  : `STAGE ${stage} CLEAR`}
             </div>
+            {finishedDifficulty && (
+              <div style={{ fontSize: 10, color: PAL.ui }}>
+                YOU FINISHED ALL {STAGES_PER_DIFFICULTY} STAGES
+              </div>
+            )}
             <div style={{ display: "flex", gap: 12 }}>
-              <button onClick={restart} style={overlayButtonStyle("primary")}>
-                PLAY AGAIN
-              </button>
+              {/* a cleared stage moves on; a game over, or the last stage,
+                  starts the difficulty over from stage 1 */}
+              {status === "won" && !finishedDifficulty ? (
+                <button onClick={nextStage} style={overlayButtonStyle("primary")}>
+                  NEXT STAGE
+                </button>
+              ) : (
+                <button onClick={restart} style={overlayButtonStyle("primary")}>
+                  PLAY AGAIN
+                </button>
+              )}
               <button onClick={onBackToMenu} style={overlayButtonStyle("secondary")}>
                 MAIN MENU
               </button>

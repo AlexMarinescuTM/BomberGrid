@@ -58,12 +58,47 @@ export type PowerUpDrop = {
 export type ActivePowerUp = { kind: PowerUpKind; expiresAt: number };
 
 /**
- * Picks the power-up a killed enemy leaves behind. Every kill drops one --
- * there is no miss -- as an even pick between the timed kinds. (A heart, when
- * it lands, replaces this; see rollHeartDrop.) `roll` is injectable for testing.
+ * Picks one of `pool`'s power-ups with a single roll. They are equally likely
+ * except for the shield, which comes up `shieldFactor` times as often as an
+ * even share would give it (0.7 is 30% fewer); the others split what it gives
+ * up evenly. At the default factor of 1 it is an even pick, roll for roll.
+ *
+ * The factor is the difficulty's shieldDropFactor. `pool` defaults to every
+ * timed kind; the roaming spawn passes a smaller one so the same kind never
+ * comes twice running.
  */
-export function rollEnemyDrop(roll: () => number = Math.random): PowerUpKind {
-  return pickRandom(POWERUP_KINDS, roll);
+export function pickPowerUpKind({
+  pool = POWERUP_KINDS,
+  shieldFactor = 1,
+  roll = Math.random,
+}: {
+  pool?: readonly PowerUpKind[];
+  shieldFactor?: number;
+  roll?: () => number;
+} = {}): PowerUpKind {
+  if (!pool.includes("invincible") || pool.length === 1) return pickRandom(pool, roll);
+  const shieldShare = shieldFactor / pool.length;
+  const otherShare = (1 - shieldShare) / (pool.length - 1);
+  const r = roll();
+  let edge = 0;
+  for (const kind of pool) {
+    edge += kind === "invincible" ? shieldShare : otherShare;
+    if (r < edge) return kind;
+  }
+  return pool[pool.length - 1]; // a roll on (or a hair past) 1
+}
+
+/**
+ * Picks the power-up a killed enemy leaves behind. Every kill drops one --
+ * there is no miss -- picked between the timed kinds, with the shield scaled
+ * by `shieldFactor` (see pickPowerUpKind). (A heart, when it lands, replaces
+ * this; see rollHeartDrop.) `roll` is injectable for testing.
+ */
+export function rollEnemyDrop(
+  roll: () => number = Math.random,
+  shieldFactor: number = 1
+): PowerUpKind {
+  return pickPowerUpKind({ shieldFactor, roll });
 }
 
 /**

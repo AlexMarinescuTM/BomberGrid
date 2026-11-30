@@ -193,3 +193,46 @@ describe("nextRoamingKind", () => {
     expect(seen).toEqual(new Set(POWERUP_KINDS));
   });
 });
+
+describe("nextRoamingKind with a shield factor (the difficulty's shieldDropFactor)", () => {
+  /** A small seeded generator (mulberry32), so a long run is the same run every time. */
+  function seeded(seed: number) {
+    let s = seed;
+    return () => {
+      s = (s + 0x6d2b79f5) | 0;
+      let t = Math.imul(s ^ (s >>> 15), 1 | s);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  /** The share of shields over a long run of roaming swaps, each following the last. */
+  function longRunShieldShare(shieldFactor: number) {
+    const roll = seeded(7);
+    const N = 60000;
+    let previous: PowerUpKind | null = null;
+    let shields = 0;
+    for (let i = 0; i < N; i++) {
+      previous = nextRoamingKind(previous, roll, shieldFactor);
+      if (previous === "invincible") shields++;
+    }
+    return shields / N;
+  }
+
+  // The no-repeat rule pulls the long run back towards shields; without
+  // correcting for it, 0.7 would only cut them by about 22% (a 25.9% share).
+  it("over a round, 0.7 makes shields 30% fewer -- the no-repeat rule doesn't water it down", () => {
+    expect(Math.abs(longRunShieldShare(0.7) - (1 / 3) * 0.7)).toBeLessThan(0.01);
+  });
+
+  it("at 1, shields keep their even third", () => {
+    expect(Math.abs(longRunShieldShare(1) - 1 / 3)).toBeLessThan(0.01);
+  });
+
+  it("still never repeats the kind being replaced", () => {
+    const roll = seeded(11);
+    for (const previous of POWERUP_KINDS) {
+      for (let i = 0; i < 2000; i++) expect(nextRoamingKind(previous, roll, 0.7)).not.toBe(previous);
+    }
+  });
+});

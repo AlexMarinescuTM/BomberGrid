@@ -1,3 +1,4 @@
+import { CRATE_CHANCE } from "./bomberman.types";
 import type { EnemyKind } from "./enemyKinds";
 
 // ---------------------------------------------------------------------------
@@ -9,16 +10,25 @@ import type { EnemyKind } from "./enemyKinds";
 export type GridSizeId = "small" | "medium" | "large";
 export type DifficultyId = "easy" | "normal" | "hard";
 
-export type GridSizeConfig = { label: string; cols: number; rows: number };
+export type GridSizeConfig = {
+  label: string;
+  cols: number;
+  rows: number;
+  /** Odds each free tile starts the round as a crate. */
+  crateChance: number;
+};
+
+/** The medium and large boards scatter 30% fewer crates than the small one, at the owner's request. */
+const FEWER_CRATES = 0.7;
 
 /**
  * The screen is a fixed size, so it is the tiles that give: a bigger grid is
  * drawn with smaller ones in the same window. See cellSizeFor in layout.ts.
  */
 export const GRID_SIZES: Record<GridSizeId, GridSizeConfig> = {
-  small: { label: "SMALL", cols: 11, rows: 9 },
-  medium: { label: "MEDIUM", cols: 13, rows: 11 },
-  large: { label: "LARGE", cols: 17, rows: 13 },
+  small: { label: "SMALL", cols: 11, rows: 9, crateChance: CRATE_CHANCE },
+  medium: { label: "MEDIUM", cols: 13, rows: 11, crateChance: CRATE_CHANCE * FEWER_CRATES },
+  large: { label: "LARGE", cols: 17, rows: 13, crateChance: CRATE_CHANCE * FEWER_CRATES },
 };
 
 export const GRID_SIZE_IDS: readonly GridSizeId[] = ["small", "medium", "large"];
@@ -58,6 +68,19 @@ export type DifficultyConfig = {
    * a run to survive its own difficulty.
    */
   heartDropChance: number;
+  /**
+   * How often the shield power-up comes up, against an even share of the
+   * power-ups: 1 is an even share, 0.7 is 30% fewer shields. Blast and kick
+   * split the difference, so a drop is never lost. It applies everywhere a
+   * power-up kind is rolled: crates, enemy kills and the roaming power-up.
+   * Easy and normal see fewer shields; hard keeps the even share.
+   *
+   * Between 0 and 1: it can only make shields rarer, never more common. The
+   * odds behind it (pickPowerUpKind, and nextRoamingKind's correction for its
+   * no-repeat rule) break above 1 -- the roaming share passes 100% at 1.5 --
+   * and a test holds every difficulty to that range.
+   */
+  shieldDropFactor: number;
 };
 
 /**
@@ -68,12 +91,19 @@ export type DifficultyConfig = {
  * left at its original pace deliberately -- that reflex is the point there.
  */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
-  easy: { label: "EASY", enemies: ["slime", "slime"], enemyMoveMs: 750, chaseChance: 0.15, lives: 3, heartDropChance: 0.25 },
-  normal: { label: "NORMAL", enemies: ["slime", "slime", "imp"], enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5 },
-  hard: { label: "HARD", enemies: ["imp", "imp", "ghost", "ghost"], enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75 },
+  easy: { label: "EASY", enemies: ["slime", "slime"], enemyMoveMs: 750, chaseChance: 0.15, lives: 3, heartDropChance: 0.25, shieldDropFactor: 0.7 },
+  normal: { label: "NORMAL", enemies: ["slime", "slime", "imp"], enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5, shieldDropFactor: 0.7 },
+  hard: { label: "HARD", enemies: ["imp", "imp", "ghost", "ghost"], enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75, shieldDropFactor: 1 },
 };
 
 export const DIFFICULTY_IDS: readonly DifficultyId[] = ["easy", "normal", "hard"];
+
+/**
+ * How many stages make up a difficulty. Clearing the last one is finishing the
+ * game on it. Every stage is a fresh round on a new board -- same enemies, full
+ * lives, one bomb -- and a game over goes back to stage 1.
+ */
+export const STAGES_PER_DIFFICULTY = 3;
 
 export type GameSettings = {
   gridSize: GridSizeId;

@@ -10,6 +10,12 @@ export const BOMB_FUSE_MS = 1500;
 export const EXPLOSION_MS = 500;
 export const ENEMY_MOVE_MS = 500;
 export const PLAYER_MOVE_MS = 120;
+/**
+ * Odds each free tile starts the round as a crate: the original density, which
+ * the small board still uses. The medium and large boards scatter fewer -- see
+ * `crateChance` in GRID_SIZES (gameSettings.ts).
+ */
+export const CRATE_CHANCE = 0.62;
 /** A regular blast reaches one tile out in each direction... */
 export const BLAST_RANGE = 1;
 /** ...and chews through at most one crate per arm. */

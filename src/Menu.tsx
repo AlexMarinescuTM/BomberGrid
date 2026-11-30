@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
-import type { CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import "@fontsource/press-start-2p";
 import {
   DIFFICULTIES,
   DIFFICULTY_IDS,
   GRID_SIZES,
   GRID_SIZE_IDS,
+  STAGES_PER_DIFFICULTY,
 } from "./gameSettings";
 import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
@@ -17,13 +18,21 @@ import {
   UI_LINE_HEIGHT,
 } from "./layout";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { isDifficultyComplete } from "./progress";
+import type { Progress } from "./progress";
 import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
 
+/**
+ * Every menu button -- PLAY, PROGRESS, OPTIONS, CONTROLS, EXIT and each
+ * screen's BACK -- is lettered the same and sized the same, only coloured
+ * differently. Sized up from the in-game overlay buttons so the column fills
+ * the menu's frame rather than floating small in the middle of it.
+ */
 function primaryButtonStyle(): CSSProperties {
   return {
-    padding: "12px 20px",
-    fontSize: 10,
-    letterSpacing: 1,
+    padding: "16px 24px",
+    fontSize: 12,
+    letterSpacing: 2,
     background: PAL.gold,
     color: PAL.ink,
     border: "none",
@@ -62,12 +71,29 @@ const CONTROLS: readonly { action: string; keys: string }[] = [
   { action: "QUIT TO MENU", keys: "ESC" },
 ];
 
-/** The controls list, standing in for the menu's buttons until BACK is pressed. */
-function ControlsPanel({ onBack }: { onBack: () => void }) {
-  // Escape backs out too, the way it backs out of everything in the game
+/**
+ * One of the menu's own screens -- PROGRESS, OPTIONS, CONTROLS -- standing in
+ * for the main buttons under the same title until BACK is pressed. All three
+ * share this frame: a heading, their rows, and BACK.
+ */
+function SubScreen({
+  title,
+  onBack,
+  backRef,
+  children,
+}: {
+  title: string;
+  onBack: () => void;
+  /** The BACK button, for a screen that needs to move keyboard focus onto it. */
+  backRef?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}) {
+  // Escape backs out too, the way it backs out of everything in the game.
+  // Only a fresh press counts: held down, the key's auto-repeat would back out
+  // a second time -- out of the reset question and then off the screen.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.repeat) return;
       e.preventDefault();
       onBack();
     };
@@ -87,28 +113,226 @@ function ControlsPanel({ onBack }: { onBack: () => void }) {
           textShadow: `2px 2px 0 ${PAL.ink}`,
         }}
       >
-        CONTROLS
+        {title}
       </h2>
-      {CONTROLS.map(({ action, keys }) => (
-        <div
-          key={action}
-          style={{
-            ...panelStyle(),
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            padding: "12px 14px",
-            gap: 12,
-          }}
-        >
-          <span style={{ fontSize: 9, color: PAL.uiDim, letterSpacing: 1 }}>{action}</span>
-          <span style={{ fontSize: 10, color: PAL.gold }}>{keys}</span>
-        </div>
-      ))}
-      <button onClick={withClick(onBack)} style={primaryButtonStyle()}>
+      {children}
+      <button ref={backRef} onClick={withClick(onBack)} style={primaryButtonStyle()}>
         BACK
       </button>
     </>
+  );
+}
+
+/** A row on a menu screen: a label on the left, and whatever it is set to on the right. */
+function MenuRow({ children }: { children: ReactNode }) {
+  return (
+    <div
+      style={{
+        ...panelStyle(),
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "space-between",
+        padding: "12px 14px",
+        gap: 12,
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+const rowLabelStyle: CSSProperties = { fontSize: 9, color: PAL.uiDim, letterSpacing: 1 };
+
+/** The controls list: each action, and the keys that do it. */
+function ControlsPanel({ onBack }: { onBack: () => void }) {
+  return (
+    <SubScreen title="CONTROLS" onBack={onBack}>
+      {CONTROLS.map(({ action, keys }) => (
+        <MenuRow key={action}>
+          <span style={rowLabelStyle}>{action}</span>
+          <span style={{ fontSize: 10, color: PAL.gold }}>{keys}</span>
+        </MenuRow>
+      ))}
+    </SubScreen>
+  );
+}
+
+/**
+ * How far the player has got on each difficulty: the most of its stages they
+ * have cleared, and COMPLETE once they have cleared them all.
+ *
+ * RESET PROGRESS wipes it, but only after asking: it can't be undone, so the
+ * button first turns into a YES / NO question. While that question is up,
+ * BACK and Escape step back out of the question rather than leaving the
+ * screen, the same way Escape closes the quit dialog in the game.
+ */
+function ProgressPanel({
+  progress,
+  onResetProgress,
+  onBack,
+}: {
+  progress: Progress;
+  onResetProgress: () => void;
+  onBack: () => void;
+}) {
+  const [confirmingReset, setConfirmingReset] = useState(false);
+  const nothingToReset = DIFFICULTY_IDS.every((id) => progress[id] === 0);
+
+  // Keyboard focus. The button that was just pressed disappears each time the
+  // question opens or closes, which would drop focus back to the page; so it
+  // is moved on after the render: to NO when the question opens (the safe
+  // answer), back to RESET PROGRESS if it is cancelled, and to BACK once
+  // confirmed, since RESET PROGRESS is disabled with nothing left to reset.
+  const noRef = useRef<HTMLButtonElement>(null);
+  const resetRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<"no" | "reset" | "back" | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    (next === "no" ? noRef : next === "reset" ? resetRef : backRef).current?.focus();
+  });
+
+  const askToReset = () => {
+    focusNext.current = "no";
+    setConfirmingReset(true);
+  };
+  const cancelReset = useCallback(() => {
+    focusNext.current = "reset";
+    setConfirmingReset(false);
+  }, []);
+  const confirmReset = () => {
+    onResetProgress();
+    focusNext.current = "back";
+    setConfirmingReset(false);
+  };
+
+  return (
+    <SubScreen title="PROGRESS" onBack={confirmingReset ? cancelReset : onBack} backRef={backRef}>
+      {DIFFICULTY_IDS.map((id) => (
+        <MenuRow key={id}>
+          <span style={rowLabelStyle}>{DIFFICULTIES[id].label}</span>
+          <span style={{ display: "flex", alignItems: "center", gap: 14, fontSize: 10 }}>
+            {isDifficultyComplete(progress, id) && <span style={{ color: PAL.green }}>COMPLETE</span>}
+            <span style={{ color: PAL.gold }}>
+              {progress[id]}/{STAGES_PER_DIFFICULTY}
+            </span>
+          </span>
+        </MenuRow>
+      ))}
+
+      {confirmingReset ? (
+        <div
+          role="group"
+          aria-label="Reset progress?"
+          style={{ ...panelStyle(), padding: 14, display: "flex", flexDirection: "column", gap: 12 }}
+        >
+          <span style={{ fontSize: 10, color: PAL.red, textAlign: "center", letterSpacing: 1 }}>
+            RESET ALL PROGRESS?
+          </span>
+          {/* These handlers move focus through a ref, so the click sound is
+              played inside them rather than by wrapping them in withClick()
+              while rendering, which the React Compiler lint can't tell apart
+              from touching the ref mid-render. */}
+          <div style={{ display: "flex", gap: 12 }}>
+            <button
+              onClick={() => {
+                playClick();
+                confirmReset();
+              }}
+              style={panelButtonStyle(PAL.red)}
+            >
+              YES
+            </button>
+            <button
+              ref={noRef}
+              onClick={() => {
+                playClick();
+                cancelReset();
+              }}
+              style={panelButtonStyle(PAL.ui)}
+            >
+              NO
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          ref={resetRef}
+          onClick={() => {
+            playClick();
+            askToReset();
+          }}
+          disabled={nothingToReset}
+          style={{
+            ...panelButtonStyle(PAL.red),
+            // nothing cleared yet: shown, so it's clear where reset lives, but dimmed and inert
+            ...(nothingToReset ? { opacity: 0.4, cursor: "default" } : null),
+          }}
+        >
+          RESET PROGRESS
+        </button>
+      )}
+    </SubScreen>
+  );
+}
+
+/** The settings: board size, difficulty and sound. */
+function OptionsPanel({
+  settings,
+  onChangeSettings,
+  audioSettings,
+  onChangeAudioSettings,
+  onBack,
+}: {
+  settings: GameSettings;
+  onChangeSettings: (next: GameSettings) => void;
+  audioSettings: AudioSettings;
+  onChangeAudioSettings: (next: AudioSettings) => void;
+  onBack: () => void;
+}) {
+  return (
+    <SubScreen title="OPTIONS" onBack={onBack}>
+      <CyclePicker
+        label="GRID SIZE"
+        value={GRID_SIZES[settings.gridSize].label}
+        onCycle={(dir) =>
+          onChangeSettings({
+            ...settings,
+            gridSize: cycle<GridSizeId>(GRID_SIZE_IDS, settings.gridSize, dir),
+          })
+        }
+      />
+
+      <CyclePicker
+        label="DIFFICULTY"
+        value={DIFFICULTIES[settings.difficulty].label}
+        onCycle={(dir) =>
+          onChangeSettings({
+            ...settings,
+            difficulty: cycle<DifficultyId>(DIFFICULTY_IDS, settings.difficulty, dir),
+          })
+        }
+      />
+
+      {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
+          matter for a two-state toggle, so onCycle ignores it. CyclePicker's
+          own click-sound wrapper fires before this runs, which is why
+          turning SOUND off still gets an audible click but turning it back
+          on doesn't (soundEnabled is still false at that exact moment) -- a
+          minor, harmless asymmetry rather than something worth a bespoke
+          component to avoid. */}
+      <CyclePicker
+        label="SOUND"
+        value={audioSettings.soundEnabled ? "ON" : "OFF"}
+        onCycle={() => {
+          const next = !audioSettings.soundEnabled;
+          setSoundEnabled(next);
+          onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
+        }}
+      />
+    </SubScreen>
   );
 }
 
@@ -133,7 +357,7 @@ function CyclePicker({
         gap: 12,
       }}
     >
-      <span style={{ fontSize: 9, color: PAL.uiDim, letterSpacing: 1 }}>{label}</span>
+      <span style={rowLabelStyle}>{label}</span>
       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
         <button
           onClick={withClick(() => onCycle(-1))}
@@ -179,19 +403,29 @@ function cycle<T extends string>(ids: readonly T[], current: T, dir: -1 | 1): T 
 }
 
 /**
- * Wraps a button's own handler with the audio bookkeeping every menu button
- * needs: unlock (a click is a real user gesture, and any button here might be
- * the first one a player ever presses), and the click itself.
+ * The audio bookkeeping every menu button needs: unlock (a click is a real
+ * user gesture, and any button here might be the first one a player ever
+ * presses), and the click itself.
  */
+function playClick() {
+  unlockAudio();
+  playSfx("click");
+}
+
+/** Wraps a button's own handler with playClick(). */
 function withClick(fn: () => void): () => void {
   return () => {
-    unlockAudio();
-    playSfx("click");
+    playClick();
     fn();
   };
 }
 
+/** Which of the menu's screens is showing: its main buttons, or one of the screens they open. */
+type MenuView = "main" | "progress" | "options" | "controls";
+
 export default function Menu({
+  progress,
+  onResetProgress,
   settings,
   onChangeSettings,
   audioSettings,
@@ -199,6 +433,9 @@ export default function Menu({
   onPlay,
   onExit,
 }: {
+  progress: Progress;
+  /** Wipes the saved progress back to nothing, after the player has confirmed it. */
+  onResetProgress: () => void;
   settings: GameSettings;
   onChangeSettings: (next: GameSettings) => void;
   audioSettings: AudioSettings;
@@ -206,10 +443,9 @@ export default function Menu({
   onPlay: () => void;
   onExit: () => void;
 }) {
-  const gridConfig = GRID_SIZES[settings.gridSize];
-  const difficulty = DIFFICULTIES[settings.difficulty];
-  // the controls list takes the buttons' place, under the same title
-  const [showControls, setShowControls] = useState(false);
+  // each screen takes the main buttons' place, under the same title
+  const [view, setView] = useState<MenuView>("main");
+  const backToMain = useCallback(() => setView("main"), []);
 
   return (
     <div
@@ -257,62 +493,38 @@ export default function Menu({
           display: "flex",
           flexDirection: "column",
           justifyContent: "center",
-          gap: 12,
+          gap: 14,
           width: "100%",
-          maxWidth: 420,
+          maxWidth: 460,
         }}
       >
-        {showControls ? (
-          <ControlsPanel onBack={() => setShowControls(false)} />
+        {view === "progress" ? (
+          <ProgressPanel progress={progress} onResetProgress={onResetProgress} onBack={backToMain} />
+        ) : view === "options" ? (
+          <OptionsPanel
+            settings={settings}
+            onChangeSettings={onChangeSettings}
+            audioSettings={audioSettings}
+            onChangeAudioSettings={onChangeAudioSettings}
+            onBack={backToMain}
+          />
+        ) : view === "controls" ? (
+          <ControlsPanel onBack={backToMain} />
         ) : (
           <>
             <button onClick={withClick(onPlay)} style={primaryButtonStyle()}>
               PLAY
             </button>
 
-            <CyclePicker
-              label="GRID SIZE"
-              value={gridConfig.label}
-              onCycle={(dir) =>
-                onChangeSettings({
-                  ...settings,
-                  gridSize: cycle<GridSizeId>(GRID_SIZE_IDS, settings.gridSize, dir),
-                })
-              }
-            />
+            <button onClick={withClick(() => setView("progress"))} style={panelButtonStyle(PAL.ui)}>
+              PROGRESS
+            </button>
 
-            <CyclePicker
-              label="DIFFICULTY"
-              value={difficulty.label}
-              onCycle={(dir) =>
-                onChangeSettings({
-                  ...settings,
-                  difficulty: cycle<DifficultyId>(DIFFICULTY_IDS, settings.difficulty, dir),
-                })
-              }
-            />
+            <button onClick={withClick(() => setView("options"))} style={panelButtonStyle(PAL.ui)}>
+              OPTIONS
+            </button>
 
-            {/* Both arrows just flip the one boolean -- `dir` genuinely doesn't
-                matter for a two-state toggle, so onCycle ignores it. CyclePicker's
-                own click-sound wrapper fires before this runs, which is why
-                turning SOUND off still gets an audible click but turning it back
-                on doesn't (soundEnabled is still false at that exact moment) -- a
-                minor, harmless asymmetry rather than something worth a bespoke
-                component to avoid. */}
-            <CyclePicker
-              label="SOUND"
-              value={audioSettings.soundEnabled ? "ON" : "OFF"}
-              onCycle={() => {
-                const next = !audioSettings.soundEnabled;
-                setSoundEnabled(next);
-                onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
-              }}
-            />
-
-            <button
-              onClick={withClick(() => setShowControls(true))}
-              style={panelButtonStyle(PAL.ui)}
-            >
+            <button onClick={withClick(() => setView("controls"))} style={panelButtonStyle(PAL.ui)}>
               CONTROLS
             </button>
 
