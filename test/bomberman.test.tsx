@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
 import { DEFAULT_SETTINGS } from "../src/gameSettings";
 import type { AudioSettings } from "../src/gameSettings";
+import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 
 // jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx). Mocked
 // so the mute key's effect on it can be seen.
@@ -314,5 +315,76 @@ describe("mute", () => {
   it("the footer lists M alongside the other keys", () => {
     renderGame();
     expect(screen.getByText(/M - MUTE/)).not.toBeNull();
+  });
+});
+
+describe("sprite scale", () => {
+  // Pixel art only stays crisp drawn at a whole multiple of its own size: 16px
+  // art at 18px, or 32px art squeezed into a 16px slot, resamples into mush.
+  // The art and the size it is drawn at are chosen in different places -- the
+  // sprite in pixelArt.ts, the size wherever it is drawn -- so nothing else
+  // ties them together, and getting it wrong changes no behaviour at all.
+  // Every sprite on screen goes through PixelSprite, so this checks them all.
+  function offenders(container: HTMLElement): string[] {
+    return [...container.querySelectorAll("svg[viewBox]")].flatMap((svg) => {
+      const [, , w, h] = svg.getAttribute("viewBox")!.split(" ").map(Number);
+      const width = Number(svg.getAttribute("width"));
+      const height = Number(svg.getAttribute("height"));
+      const sx = width / w;
+      const sy = height / h;
+      return Number.isInteger(sx) && sx >= 1 && sx === sy
+        ? []
+        : [`${w}x${h} art drawn at ${width}x${height}px`];
+    });
+  }
+
+  /** The viewBox sizes on screen, i.e. which sizes of art are being drawn. */
+  const artSizes = (container: HTMLElement) =>
+    new Set([...container.querySelectorAll("svg[viewBox]")].map((s) => s.getAttribute("viewBox")));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    // a fixed board and fixed enemy moves, so the test sees the same screen every run
+    let seed = 12345;
+    vi.spyOn(Math, "random").mockImplementation(() => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("draws the HUD, the player, the enemies and a bomb at a whole multiple of their art", () => {
+    const { container } = renderGame();
+    pressKey(" "); // a bomb on the board, and its HUD slot dimmed
+    expect(offenders(container)).toEqual([]);
+    // and the check really did see both sizes of art: the 16px HUD icons and
+    // the 32px sprites on the board
+    expect(artSizes(container)).toContain("0 0 16 16");
+    expect(artSizes(container)).toContain("0 0 32 32");
+  });
+
+  it("draws a power-up drop and its strip icon at a whole multiple of their art", () => {
+    const { container } = renderGame();
+    // the first roaming power-up turns up ten seconds in
+    act(() => {
+      vi.advanceTimersByTime(ROAMING_POWERUP_MS + 100);
+    });
+    const chip = screen.getByText("DROP").parentElement!;
+    const icon = chip.querySelector("svg")!;
+    // the strip takes the 16x16 icon, drawn 1:1 -- not the 32x32 board drawing shrunk
+    expect(icon.getAttribute("viewBox")).toBe("0 0 16 16");
+    expect(icon.getAttribute("width")).toBe("16");
+    expect(offenders(container)).toEqual([]);
+  });
+
+  it("would catch a sprite drawn at a size that does not suit its art", () => {
+    // the check itself, against a deliberately wrong drawing
+    const bad = document.createElement("div");
+    bad.innerHTML = '<svg viewBox="0 0 16 16" width="18" height="18"></svg>';
+    expect(offenders(bad)).toEqual(["16x16 art drawn at 18x18px"]);
   });
 });
