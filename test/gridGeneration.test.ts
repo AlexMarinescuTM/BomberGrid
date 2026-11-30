@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { COLS, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
 import type { CellType, Pos } from "../src/bomberman.types";
 import { makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
+import type { EnemyKind } from "../src/enemyKinds";
+
+/** `n` enemies of one kind -- for the tests that are only about spawn spots. */
+const slimes = (n: number): EnemyKind[] => Array<EnemyKind>(n).fill("slime");
 
 // The three enemy spawn corners plus the player's, each with its own 3-cell
 // clear pocket -- these must never be blocked by a randomly placed crate.
@@ -135,6 +139,19 @@ describe("makeEnemies", () => {
     expect(fresh.every((e) => e.dyingSince === null)).toBe(true);
     expect(fresh.every((e) => e.facing === null)).toBe(true);
     expect(fresh.every((e) => e.fromX === e.x && e.fromY === e.y && e.movedAt === 0)).toBe(true);
+    // the step clock is left for the game to arm against the real clock
+    expect(fresh.every((e) => e.moveMs === 0 && e.nextMoveAt === 0)).toBe(true);
+  });
+
+  it("spawns one enemy per kind asked for, in that order, at the spawn points in order", () => {
+    const g = makeGrid();
+    const kinds: EnemyKind[] = ["imp", "ghost", "slime", "imp"];
+    const enemies = makeEnemies(g, kinds);
+    expect(enemies.map((e) => e.kind)).toEqual(kinds);
+    // the same spots a same-sized list of anything else would get
+    expect(enemies.map((e) => `${e.x},${e.y}`)).toEqual(
+      makeEnemies(g, slimes(4)).map((e) => `${e.x},${e.y}`)
+    );
   });
 
   it("assigns the same ids every round (why a round key is needed for the render)", () => {
@@ -145,24 +162,24 @@ describe("makeEnemies", () => {
 
   it("spawns a fourth enemy at the board's centre when asked for one", () => {
     const g = makeGrid();
-    const four = makeEnemies(g, 4);
+    const four = makeEnemies(g, slimes(4));
     expect(four).toHaveLength(4);
     // sits on genuinely open floor like every other spawn -- nearestEmptyCell
     // covers it landing on a wall pillar or a crate at the exact centre tile
     for (const e of four) expect(g[e.y][e.x]).toBe("empty");
   });
 
-  it("drops enemies from the end of the list first as count decreases", () => {
+  it("drops enemies from the end of the list first as the list gets shorter", () => {
     const g = makeGrid();
-    const three = makeEnemies(g, 3).map((e) => `${e.x},${e.y}`);
-    const two = makeEnemies(g, 2).map((e) => `${e.x},${e.y}`);
-    const one = makeEnemies(g, 1).map((e) => `${e.x},${e.y}`);
+    const three = makeEnemies(g, slimes(3)).map((e) => `${e.x},${e.y}`);
+    const two = makeEnemies(g, slimes(2)).map((e) => `${e.x},${e.y}`);
+    const one = makeEnemies(g, slimes(1)).map((e) => `${e.x},${e.y}`);
     expect(two).toEqual(three.slice(0, 2));
     expect(one).toEqual(three.slice(0, 1));
   });
 
   it("spawns nothing when asked for zero", () => {
-    expect(makeEnemies(makeGrid(), 0)).toEqual([]);
+    expect(makeEnemies(makeGrid(), slimes(0))).toEqual([]);
   });
 });
 
@@ -203,7 +220,7 @@ describe("custom board sizes (the menu's grid-size choice)", () => {
     const cols = 11;
     const rows = 9;
     const g = makeGrid(cols, rows);
-    const enemies = makeEnemies(g, 3);
+    const enemies = makeEnemies(g, slimes(3));
     expect(enemies).toHaveLength(3);
     for (const e of enemies) {
       expect(e.x).toBeGreaterThanOrEqual(0);

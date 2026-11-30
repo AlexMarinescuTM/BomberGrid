@@ -183,11 +183,14 @@ describe("firstStepToward", () => {
 describe("recoilFromTile", () => {
   const enemy = (o: Partial<Enemy> = {}): Enemy => ({
     id: 1,
+    kind: "slime",
     x: 3,
     y: 1,
     fromX: 2,
     fromY: 1,
     movedAt: 1000,
+    moveMs: 620,
+    nextMoveAt: 1620,
     state: "alive",
     facing: { dx: 1, dy: 0 },
     dyingSince: null,

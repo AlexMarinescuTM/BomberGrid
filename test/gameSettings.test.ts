@@ -12,6 +12,7 @@ import {
   GRID_SIZES,
   GRID_SIZE_IDS,
 } from "../src/gameSettings";
+import { ENEMY_KIND_IDS } from "../src/enemyKinds";
 
 describe("GRID_SIZES", () => {
   it("has an entry for every declared id, and vice versa", () => {
@@ -46,7 +47,7 @@ describe("DIFFICULTIES", () => {
   });
 
   it("normal keeps the original balance apart from the deliberate speed change", () => {
-    expect(DIFFICULTIES.normal.enemyCount).toBe(3);
+    expect(DIFFICULTIES.normal.enemies).toHaveLength(3);
     expect(DIFFICULTIES.normal.chaseChance).toBeCloseTo(0.25, 9);
     expect(DIFFICULTIES.normal.lives).toBe(3);
     // The one intentional divergence: enemies were slowed on easy and normal
@@ -63,17 +64,17 @@ describe("DIFFICULTIES", () => {
   });
 
   it("hard is strictly more dangerous than easy on every axis", () => {
-    expect(DIFFICULTIES.hard.enemyCount).toBeGreaterThan(DIFFICULTIES.easy.enemyCount);
+    expect(DIFFICULTIES.hard.enemies.length).toBeGreaterThan(DIFFICULTIES.easy.enemies.length);
     expect(DIFFICULTIES.hard.enemyMoveMs).toBeLessThan(DIFFICULTIES.easy.enemyMoveMs); // lower = faster
     expect(DIFFICULTIES.hard.chaseChance).toBeGreaterThan(DIFFICULTIES.easy.chaseChance);
     expect(DIFFICULTIES.hard.lives).toBeLessThan(DIFFICULTIES.easy.lives);
   });
 
   it("normal sits strictly between easy and hard on every axis", () => {
-    for (const key of ["enemyCount", "chaseChance"] as const) {
-      expect(DIFFICULTIES.normal[key]).toBeGreaterThan(DIFFICULTIES.easy[key]);
-      expect(DIFFICULTIES.normal[key]).toBeLessThan(DIFFICULTIES.hard[key]);
-    }
+    expect(DIFFICULTIES.normal.enemies.length).toBeGreaterThan(DIFFICULTIES.easy.enemies.length);
+    expect(DIFFICULTIES.normal.enemies.length).toBeLessThan(DIFFICULTIES.hard.enemies.length);
+    expect(DIFFICULTIES.normal.chaseChance).toBeGreaterThan(DIFFICULTIES.easy.chaseChance);
+    expect(DIFFICULTIES.normal.chaseChance).toBeLessThan(DIFFICULTIES.hard.chaseChance);
     expect(DIFFICULTIES.normal.enemyMoveMs).toBeLessThan(DIFFICULTIES.easy.enemyMoveMs);
     expect(DIFFICULTIES.normal.enemyMoveMs).toBeGreaterThan(DIFFICULTIES.hard.enemyMoveMs);
   });
@@ -106,9 +107,33 @@ describe("DIFFICULTIES", () => {
 
   it("enemy count never exceeds the four fixed spawn points makeEnemies offers", () => {
     for (const id of DIFFICULTY_IDS) {
-      expect(DIFFICULTIES[id].enemyCount).toBeGreaterThanOrEqual(1);
-      expect(DIFFICULTIES[id].enemyCount).toBeLessThanOrEqual(4);
+      expect(DIFFICULTIES[id].enemies.length).toBeGreaterThanOrEqual(1);
+      expect(DIFFICULTIES[id].enemies.length).toBeLessThanOrEqual(4);
     }
+  });
+
+  describe("which enemy types spawn", () => {
+    // The owner's rule: Type 1 (the slime) appears on easy and normal only.
+    it("Type 1 appears on easy and normal, and never on hard", () => {
+      expect(DIFFICULTIES.easy.enemies).toContain("slime");
+      expect(DIFFICULTIES.normal.enemies).toContain("slime");
+      expect(DIFFICULTIES.hard.enemies).not.toContain("slime");
+    });
+
+    // The rest is a judgement call the owner left open, pinned so a change to
+    // it is deliberate: easy is all Type 1, normal adds a Type 2, hard is
+    // Types 2 and 3 only.
+    it("easy is two Type 1s, normal two Type 1s and a Type 2, hard two Type 2s and two Type 3s", () => {
+      expect(DIFFICULTIES.easy.enemies).toEqual(["slime", "slime"]);
+      expect(DIFFICULTIES.normal.enemies).toEqual(["slime", "slime", "imp"]);
+      expect(DIFFICULTIES.hard.enemies).toEqual(["imp", "imp", "ghost", "ghost"]);
+    });
+
+    it("only ever spawns types that exist", () => {
+      for (const id of DIFFICULTY_IDS) {
+        for (const kind of DIFFICULTIES[id].enemies) expect(ENEMY_KIND_IDS).toContain(kind);
+      }
+    });
   });
 
   // This is the one axis that deliberately runs the other way: the harder the

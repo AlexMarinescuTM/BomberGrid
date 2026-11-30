@@ -31,7 +31,7 @@ import {
 } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
 import { chooseEnemyMove, recoilFromTile } from "./enemyAI";
-import type { Dir } from "./enemyAI";
+import { canEnemyEnter, enemyChaseChance, enemyStepMs, nextStepDue } from "./enemyKinds";
 import { BOMB_KICK_MS, advanceKickedBombs, kickBombAt } from "./bombKick";
 import { playSfx } from "./sfx";
 import { clearCrates, computeBlast } from "./blast";
@@ -64,6 +64,18 @@ import { useFrame, useFrameInterval } from "./frameLoop";
  */
 const CLOCK_PUBLISH_MS = 250;
 
+/**
+ * Starts each enemy's step clock against the real one at the start of a round:
+ * its first step comes one of its own steps after `now`. makeEnemies is pure
+ * and leaves the clock unset, since it has no business reading the time.
+ */
+function armEnemies(enemies: Enemy[], now: number, type1Ms: number): Enemy[] {
+  return enemies.map((en) => {
+    const moveMs = enemyStepMs(en.kind, type1Ms, false);
+    return { ...en, moveMs, nextMoveAt: now + moveMs };
+  });
+}
+
 export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // Fixed for the hook's lifetime -- changing either means returning to the
   // menu (unmounting this) rather than a mid-round setting change, so reading
@@ -80,7 +92,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
   const [enemies, setEnemies] = useState<Enemy[]>(() =>
-    makeEnemies(initialGridRef.current!, difficulty.enemyCount)
+    armEnemies(makeEnemies(initialGridRef.current!, difficulty.enemies), Date.now(), difficulty.enemyMoveMs)
   );
   const [bombs, setBombs] = useState<Bomb[]>([]);
   // How many bombs may be on the board at once -- a limit, not ammo. Nothing is
@@ -249,7 +261,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       enemiesRef.current,
       { x: p.x, y: p.y },
       bomb.placedAt,
-      (x, y) => isTileWalkable(gridRef.current, bombsRef.current, x, y)
+      (x, y, en) => canEnemyEnter(en.kind, gridRef.current, bombsRef.current, x, y)
     );
     if (recoiled !== enemiesRef.current) {
       enemiesRef.current = recoiled as Enemy[];
@@ -635,59 +647,66 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     bombs.length > 0 && !paused
   );
 
-  // --- enemy AI: momentum patrol that hunts a quarter of the time ---
-  // The cadence is still difficulty.enemyMoveMs of wall clock -- the frame loop
-  // only decides how precisely that deadline is spotted, never how fast enemies
-  // walk, so the game plays identically on a 60Hz and a 144Hz panel.
-  useFrameInterval(
-    (steppedAt) => {
-      // snapshot the world once per tick; the moves themselves are pure
-      const grid = gridRef.current;
-      const liveBombs = bombsRef.current;
-      const target = playerRef.current;
-      const isOpen = (x: number, y: number) => isTileWalkable(grid, liveBombs, x, y);
+  // --- enemy AI: momentum patrol that hunts some of the time ---
+  // Every enemy keeps its own clock, since each type walks at its own pace and
+  // a ghost slows while it passes through a crate: one steps whenever its own
+  // nextMoveAt comes due. Checked every frame, but the pace is still wall
+  // clock -- the frame loop only decides how precisely a deadline is spotted,
+  // never how fast enemies walk, so the game plays the same on any panel.
+  useFrame((now) => {
+    const due = enemiesRef.current.filter((en) => en.state === "alive" && now >= en.nextMoveAt);
+    if (due.length === 0) return; // dying enemies burn where they stand
 
-      // Decide out here, not inside the updater. chooseEnemyMove rolls dice, and
-      // updaters must be pure -- StrictMode double-invokes them, so the AI was
-      // deciding twice per tick against two different random draws.
-      const moves = new Map<number, Dir>();
-      for (const en of enemiesRef.current) {
-        if (en.state !== "alive") continue; // dying enemies burn where they stand
-        const step = chooseEnemyMove({
-          pos: { x: en.x, y: en.y },
-          facing: en.facing,
-          target,
-          isOpen,
-          chaseChance: difficulty.chaseChance,
-        });
-        if (step) moves.set(en.id, step); // no step == walled in
-      }
-      if (moves.size === 0) return;
+    // snapshot the world once per frame; the moves themselves are pure
+    const grid = gridRef.current;
+    const liveBombs = bombsRef.current;
+    const target = playerRef.current;
+    const isCrate = (x: number, y: number) => grid[y]?.[x] === "brick";
 
-      // Published synchronously rather than left to a state updater. Timers that
-      // run between renders read enemiesRef -- notably the kick tick, which asks
-      // "is an enemy standing here?" before sliding a bomb onto a tile. Leaving
-      // the move until the next render opened a window where that answer was one
-      // step out of date and a bomb could be slid onto an enemy.
-      const nextEnemies = enemiesRef.current.map((en) => {
-        const step = en.state === "alive" ? moves.get(en.id) : undefined;
-        if (!step) return en;
-        return {
-          ...en,
-          x: en.x + step.dx,
-          y: en.y + step.dy,
-          facing: step,
-          fromX: en.x,
-          fromY: en.y,
-          movedAt: steppedAt,
-        };
+    // Decide out here, not inside the updater. chooseEnemyMove rolls dice, and
+    // updaters must be pure -- StrictMode double-invokes them, so the AI was
+    // deciding twice per tick against two different random draws.
+    const stepped = new Map<number, Enemy>();
+    for (const en of due) {
+      const step = chooseEnemyMove({
+        pos: { x: en.x, y: en.y },
+        facing: en.facing,
+        target,
+        isOpen: (x, y) => canEnemyEnter(en.kind, grid, liveBombs, x, y),
+        chaseChance: enemyChaseChance(en.kind, difficulty.chaseChance),
       });
-      enemiesRef.current = nextEnemies;
-      setEnemies(nextEnemies);
-    },
-    difficulty.enemyMoveMs,
-    status === "playing" && !paused
-  );
+      if (!step) {
+        // walled in: try again after one of its ordinary steps
+        const wait = enemyStepMs(en.kind, difficulty.enemyMoveMs, isCrate(en.x, en.y));
+        stepped.set(en.id, { ...en, nextMoveAt: nextStepDue(en.nextMoveAt, now, wait) });
+        continue;
+      }
+      const x = en.x + step.dx;
+      const y = en.y + step.dy;
+      // passing through a crate is a step into one or back out of one
+      const moveMs = enemyStepMs(en.kind, difficulty.enemyMoveMs, isCrate(en.x, en.y) || isCrate(x, y));
+      stepped.set(en.id, {
+        ...en,
+        x,
+        y,
+        facing: step,
+        fromX: en.x,
+        fromY: en.y,
+        movedAt: now,
+        moveMs,
+        nextMoveAt: nextStepDue(en.nextMoveAt, now, moveMs),
+      });
+    }
+
+    // Published synchronously rather than left to a state updater. Timers that
+    // run between renders read enemiesRef -- notably the kick tick, which asks
+    // "is an enemy standing here?" before sliding a bomb onto a tile. Leaving
+    // the move until the next render opened a window where that answer was one
+    // step out of date and a bomb could be slid onto an enemy.
+    const nextEnemies = enemiesRef.current.map((en) => stepped.get(en.id) ?? en);
+    enemiesRef.current = nextEnemies;
+    setEnemies(nextEnemies);
+  }, status === "playing" && !paused);
 
   // --- contact check: enemy catches player ---
   // Sampled rather than run off state changes, because both parties glide
@@ -713,7 +732,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         { x: en.fromX, y: en.fromY },
         { x: en.x, y: en.y },
         en.movedAt,
-        difficulty.enemyMoveMs,
+        en.moveMs,
         stamp
       );
       if (isCaught(here, there)) {
@@ -962,7 +981,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
   const restart = useCallback(() => {
     const newGrid = makeGrid(gridConfig.cols, gridConfig.rows); // fresh procedural board every round
-    const newEnemies = makeEnemies(newGrid, difficulty.enemyCount);
+    const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
 
     // Every ref is re-pointed synchronously, not just left to the next render.
     // Timers already in flight (the bomb fuse, the enemy AI, the contact check)
@@ -1045,6 +1064,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       const shiftedEnemies = enemiesRef.current.map((e) => ({
         ...e,
         movedAt: e.movedAt + shift,
+        nextMoveAt: e.nextMoveAt + shift,
         dyingSince: e.dyingSince === null ? null : e.dyingSince + shift,
       }));
       enemiesRef.current = shiftedEnemies;
@@ -1106,9 +1126,5 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     restart,
     paused,
     setPaused,
-    // exposed so the render matches its CSS transition duration to the actual
-    // move cadence -- otherwise a non-normal difficulty would visually glide
-    // enemies at the wrong speed relative to how often they really step
-    enemyMoveMs: difficulty.enemyMoveMs,
   };
 }

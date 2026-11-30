@@ -20,6 +20,8 @@ import { POWERUP_KINDS } from "../src/powerUps";
 import * as roamingPowerUps from "../src/roamingPowerUps";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
+import { enemyChaseChance, enemyStepMs } from "../src/enemyKinds";
+import type { EnemyKind } from "../src/enemyKinds";
 
 // The hook creates its own board via gridGeneration, with random crate
 // placement -- unusable for assertions that need a known layout. Mocked so
@@ -67,6 +69,7 @@ function testGrid(open: { x: number; y: number; brick?: boolean }[]): CellType[]
 function testEnemies(overrides: Partial<Enemy>[] = []): Enemy[] {
   const base = (id: number): Enemy => ({
     id,
+    kind: "slime",
     x: -10 - id,
     y: -10 - id,
     state: "alive",
@@ -75,6 +78,9 @@ function testEnemies(overrides: Partial<Enemy>[] = []): Enemy[] {
     fromX: -10 - id,
     fromY: -10 - id,
     movedAt: 0,
+    // the game arms these against the real clock when the round starts
+    moveMs: 0,
+    nextMoveAt: 0,
   });
   const enemies = [base(0), base(1), base(2)];
   overrides.forEach((o, i) => Object.assign(enemies[i], o));
@@ -122,9 +128,10 @@ describe("menu-selected settings", () => {
 
     const { result } = renderHook(() => useBombermanGame());
     expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
-    expect(result.current.enemyMoveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
+    // these test enemies are all Type 1, so they walk at the difficulty's own pace
+    expect(result.current.enemies[0].moveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
     expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies);
   });
 
   it("passes the selected grid size to makeGrid, at mount and again on restart", () => {
@@ -142,7 +149,7 @@ describe("menu-selected settings", () => {
     expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
   });
 
-  it("passes the selected difficulty's enemy count to makeEnemies, at mount and on restart", () => {
+  it("passes the selected difficulty's enemy types to makeEnemies, at mount and on restart", () => {
     const grid = testGrid([{ x: 1, y: 1 }]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
@@ -150,11 +157,11 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "medium", difficulty: "hard" })
     );
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemies);
 
     vi.mocked(makeEnemies).mockClear();
     act(() => result.current.restart());
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
   });
 
   it("starts (and restarts) with the selected difficulty's life total", () => {
@@ -175,7 +182,7 @@ describe("menu-selected settings", () => {
     expect(result.current.lives).toBe(DIFFICULTIES.hard.lives);
   });
 
-  it("reports the selected difficulty's move speed, for the render to match its animation to", () => {
+  it("arms every enemy's step clock from the selected difficulty's pace, at mount and on restart", () => {
     const grid = testGrid([{ x: 1, y: 1 }]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
@@ -183,7 +190,17 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "medium", difficulty: "hard" })
     );
-    expect(result.current.enemyMoveMs).toBe(DIFFICULTIES.hard.enemyMoveMs);
+    // Type 1 test enemies: a step takes the difficulty's step time, and the
+    // first one is due a whole step after the round starts (the clock is at 0)
+    const pace = DIFFICULTIES.hard.enemyMoveMs;
+    for (const en of result.current.enemies) {
+      expect(en.moveMs).toBe(pace);
+      expect(en.nextMoveAt).toBe(pace);
+    }
+
+    act(() => vi.advanceTimersByTime(5000));
+    act(() => result.current.restart());
+    for (const en of result.current.enemies) expect(en.nextMoveAt).toBe(Date.now() + pace);
   });
 
   it("actually moves enemies on the selected difficulty's cadence, not the fixed original one", () => {
@@ -610,6 +627,134 @@ describe("collecting a bomb pickup, with something landing before the next rende
   });
 });
 
+describe("enemy types", () => {
+  const pace = DIFFICULTIES.normal.enemyMoveMs; // Type 1's step time on the default difficulty
+  const at = (kind: EnemyKind, x: number, y: number): Partial<Enemy> => ({ kind, x, y, fromX: x, fromY: y });
+
+  /** Runs the game forward to an absolute time on the (fake) clock, plus one frame. */
+  const advanceTo = (t: number) => advanceGame(Math.max(0, t - Date.now()));
+
+  it("each type walks at its own pace: Type 2 10% faster than Type 1, Type 3 20%", () => {
+    // three long corridors, one enemy in each, pacing back and forth
+    const open: { x: number; y: number }[] = [{ x: 1, y: 1 }];
+    for (const y of [3, 5, 7]) for (let x = 1; x <= 11; x++) open.push({ x, y });
+    vi.mocked(makeGrid).mockReturnValue(testGrid(open));
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([at("slime", 1, 3), at("imp", 1, 5), at("ghost", 1, 7)])
+    );
+    const steps: Record<number, number> = { 3: 0, 5: 0, 7: 0 };
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockImplementation(({ pos, isOpen }) => {
+      steps[pos.y] += 1;
+      return isOpen(pos.x + 1, pos.y) ? { dx: 1, dy: 0 } : { dx: -1, dy: 0 };
+    });
+
+    const { result } = renderHook(() => useBombermanGame());
+    advanceTo(pace * 11); // eleven Type 1 steps' worth
+
+    expect(steps[3]).toBe(11); // Type 1: one step every 620ms
+    expect(steps[5]).toBe(Math.floor((pace * 11) / Math.round(pace / 1.1))); // 12
+    expect(steps[7]).toBe(Math.floor((pace * 11) / Math.round(pace / 1.2))); // 13
+    const [slime, imp, ghost] = result.current.enemies;
+    expect(slime.moveMs).toBe(enemyStepMs("slime", pace, false));
+    expect(imp.moveMs).toBe(enemyStepMs("imp", pace, false));
+    expect(ghost.moveMs).toBe(enemyStepMs("ghost", pace, false));
+  });
+
+  it("a ghost passes through a crate -- slower going in and coming out, full speed once clear", () => {
+    // a corridor with a crate in it at (3,3); the ghost starts just before it
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([
+        { x: 1, y: 1 },
+        { x: 1, y: 3 }, { x: 2, y: 3 }, { x: 3, y: 3, brick: true }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 },
+      ])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([at("ghost", 2, 3)]));
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockImplementation(({ pos, isOpen }) =>
+      isOpen(pos.x + 1, pos.y) ? { dx: 1, dy: 0 } : { dx: -1, dy: 0 }
+    );
+    const fast = enemyStepMs("ghost", pace, false); // 517
+    const slow = enemyStepMs("ghost", pace, true); // 775, 20% slower than Type 1
+    expect(slow).toBeGreaterThan(pace);
+
+    const { result } = renderHook(() => useBombermanGame());
+    const ghost = () => result.current.enemies[0];
+
+    advanceTo(fast); // its first step: into the crate
+    expect(ghost()).toMatchObject({ x: 3, y: 3, moveMs: slow });
+    expect(result.current.grid[3][3]).toBe("brick"); // passing through leaves the crate standing
+
+    advanceTo(fast + slow - 50); // still working its way through
+    expect(ghost()).toMatchObject({ x: 3, y: 3 });
+
+    advanceTo(fast + slow); // out the other side -- still slowed, it is clearing the crate
+    expect(ghost()).toMatchObject({ x: 4, y: 3, moveMs: slow });
+
+    advanceTo(fast + slow * 2); // clear of it: open floor to open floor, back to full speed
+    expect(ghost()).toMatchObject({ x: 5, y: 3, moveMs: fast });
+  });
+
+  /** One enemy of each type, each with a crate right beside it, and the AI's inputs recorded. */
+  function eachTypeBesideACrate() {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([
+        { x: 1, y: 1 },
+        { x: 2, y: 3 }, { x: 3, y: 3, brick: true },
+        { x: 2, y: 5 }, { x: 3, y: 5, brick: true },
+        { x: 2, y: 7 }, { x: 3, y: 7, brick: true },
+      ])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([at("slime", 2, 3), at("imp", 2, 5), at("ghost", 2, 7)])
+    );
+    const seen: Record<number, Parameters<typeof enemyAI.chooseEnemyMove>[0]> = {};
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockImplementation((args) => {
+      seen[args.pos.y] = args;
+      return null; // stay put: only the inputs matter here
+    });
+    renderHook(() => useBombermanGame());
+    advanceTo(pace); // long enough for every type to have taken a turn
+    return { slime: seen[3], imp: seen[5], ghost: seen[7] };
+  }
+
+  it("only the ghost may step into a crate", () => {
+    const { slime, imp, ghost } = eachTypeBesideACrate();
+    expect(slime.isOpen(3, 3)).toBe(false);
+    expect(imp.isOpen(3, 5)).toBe(false);
+    expect(ghost.isOpen(3, 7)).toBe(true);
+  });
+
+  it("each type hunts at its own rate: Type 2 five points more often than Type 1, Type 3 ten", () => {
+    const { slime, imp, ghost } = eachTypeBesideACrate();
+    const base = DIFFICULTIES.normal.chaseChance;
+    expect(slime.chaseChance).toBeCloseTo(base, 9);
+    expect(imp.chaseChance).toBeCloseTo(enemyChaseChance("imp", base), 9);
+    expect(ghost.chaseChance).toBeCloseTo(enemyChaseChance("ghost", base), 9);
+    expect(imp.chaseChance! - slime.chaseChance!).toBeCloseTo(0.05, 9);
+    expect(ghost.chaseChance! - slime.chaseChance!).toBeCloseTo(0.1, 9);
+  });
+
+  it("a ghost inside a crate dies when the crate is blown up", () => {
+    // the ghost is in the crate at (3,1); the player bombs it from (2,1) and
+    // shelters at (1,2), out of the blast
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([at("ghost", 3, 1)]));
+    vi.spyOn(enemyAI, "chooseEnemyMove").mockReturnValue(null); // it stays in the crate
+
+    const { result } = renderHook(() => useBombermanGame());
+    pressKeyTap("ArrowRight"); // (2,1)
+    pressSpace();
+    pressKeyTap("ArrowLeft"); // (1,1)
+    pressKeyTap("ArrowDown"); // (1,2), clear of the blast
+    advanceGame(BOMB_FUSE_MS + 200);
+
+    expect(result.current.grid[1][3]).toBe("empty"); // the crate is gone...
+    expect(result.current.enemies[0].state).toBe("dying"); // ...and the ghost with it
+    expect(result.current.playerDeath).toBeNull();
+  });
+});
+
 describe("the heart drop", () => {
   /**
    * Player at (1,1) with an escape route south, and an enemy sealed into
@@ -862,7 +1007,7 @@ describe("pause", () => {
       expect(result.current.bombs).toHaveLength(0); // now it goes off, on schedule
     });
 
-    it("an enemy takes its next step exactly enemyMoveMs after resuming, not immediately", () => {
+    it("an enemy takes its next step a whole step after resuming, not immediately", () => {
       const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]);
       vi.mocked(makeGrid).mockReturnValue(grid);
       vi.mocked(makeEnemies).mockReturnValue(

@@ -137,20 +137,22 @@ export function chooseEnemyMove({
  *
  * An enemy whose origin is no longer safe is left where it is -- better to let
  * it step off normally on its next tick than to shove it somewhere worse.
+ * `canStand` is asked per enemy, since what is safe depends on the type: a
+ * ghost may back into a crate it came out of, nothing else may.
  * Returns the original array unchanged when nothing recoils.
  */
 export function recoilFromTile(
   enemies: readonly Enemy[],
   tile: Pos,
   now: number,
-  canStand: (x: number, y: number) => boolean
+  canStand: (x: number, y: number, enemy: Enemy) => boolean
 ): readonly Enemy[] {
   let changed = false;
   const next = enemies.map((en) => {
     if (en.state !== "alive") return en;
     if (en.x !== tile.x || en.y !== tile.y) return en;
     if (en.fromX === en.x && en.fromY === en.y) return en; // already settled
-    if (!canStand(en.fromX, en.fromY)) return en;
+    if (!canStand(en.fromX, en.fromY, en)) return en;
     changed = true;
     return {
       ...en,

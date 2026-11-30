@@ -74,7 +74,7 @@ describe("menu -> game -> menu", () => {
 
     expect(onMenu()).toBe(false);
     expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies);
   });
 
   it("starts the game with the grid size and difficulty picked in the menu", () => {
@@ -87,7 +87,7 @@ describe("menu -> game -> menu", () => {
     click("PLAY");
 
     expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
   });
 
   it("quitting a round goes back to the menu, with the settings still as they were picked", () => {
@@ -132,7 +132,7 @@ describe("menu -> game -> menu", () => {
     click("PLAY");
 
     expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemyCount);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies);
   });
 
   it("the SOUND setting is still as it was left after a round", () => {
