@@ -60,14 +60,14 @@ Notes:
 
 ### Game logic vs rendering
 
-- **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, pause, restart. It also listens for the gameplay keys (arrows/WASD, Space).
+- **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
 - **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
 
 ### Conventions the hook depends on (read before changing it)
 
 - **One animation-frame loop.** `frameLoop.ts` runs a single shared `requestAnimationFrame` pump; the hook subscribes with `useFrame` (every frame) and `useFrameInterval` (a fixed ms cadence). Every deadline is wall-clock `Date.now()`, so a faster monitor buys sampling resolution, never speed.
-- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `nextMoveAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `restart()` resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
+- **Deadlines are absolute timestamps** (`placedAt`, `movedAt`, `nextMoveAt`, `dyingSince`, `expiresAt`, death `startedAt`, `invulnerableUntil`). Pausing therefore shifts every one of them forward by the pause length in `setPaused`, and `startStage()` (behind both `restart()` and `nextStage()`) resets them. **Any new timed state must be added to both**, or pausing will silently burn it or a new round will inherit it.
 - **State + ref mirrors.** Timed callbacks read refs (`xRef.current`), not render-time state, and writes publish to the ref synchronously *before* `setState`. Several things can happen inside one tick (a bomb placed while an enemy decides, chained detonations), and each must see the previous one's result. The `react-hooks/refs` lint errors come from this idiom and are accepted.
 - **Keep updaters pure.** `main.tsx` uses StrictMode, which double-invokes state updaters. Randomness, drops and sounds are computed *outside* updaters (see `detonate` and the death sweeper), otherwise they happen twice.
 - **Randomness is injectable.** Pure functions take an optional `roll = Math.random` so tests can force outcomes.
@@ -110,8 +110,8 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 
 - **A round ends through the exit door, and only through it.**
   - The door hides under one random crate (`chooseDoorTile` in `gridGeneration.ts`), picked afresh every round. `makeGrid` always leaves at least one crate so there is somewhere to hide it.
-  - Blowing up that crate reveals the door, shut. It opens once every enemy is dead, meaning finished burning, not just hit, so the "GRID CLEARED" overlay never covers a death animation.
-  - Walking onto the open door wins. So does standing in the doorway when the last enemy burns out. Killing every enemy no longer ends the round by itself.
+  - Blowing up that crate reveals the door, shut. It opens once every enemy is dead, meaning finished burning, not just hit, so the stage-clear overlay never covers a death animation.
+  - Walking onto the open door clears the stage. So does standing in the doorway when the last enemy burns out. Killing every enemy no longer ends the round by itself.
   - The door's crate drops nothing (it gives up the door instead), and no drop or roaming power-up ever lands on the door. Blasts, bombs, enemies and the player all pass over it. The owner chose "opens once the enemies are gone" over "works at any time".
 - **Bombs are capacity, not ammo.** Start at `START_BOMBS` (1) on the board at once; a bomb frees its slot when it detonates, so the player can never run out (there is no soft-lock rescue any more). Each bomb pickup raises capacity by one up to `MAX_BOMBS` (5). Capacity is kept through a death and reset by a new round. The HUD draws one bomb per slot, dimmed while that bomb is on the board.
 - **Crate drops:** one roll per crate, 1/3 for *anything*, split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
@@ -139,6 +139,11 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - hard: 2× Type 2 + 2× Type 3
 
   The owner specified only that Type 1 appears on easy and normal, not on hard; the rest of this lineup was a judgement call, pinned by a test. Hard has no Type 1, but its 380ms is still the base its types scale from, so hard's enemies (345ms and 317ms) are faster than they were before the types existed.
+- **Three stages per difficulty** (`STAGES_PER_DIFFICULTY` in `gameSettings.ts`). Clearing all three is finishing the game on that difficulty. The owner chose each of these over the alternatives:
+  - **Every stage starts fresh:** a new board and door, the difficulty's usual enemy lineup and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
+  - **A cleared stage** shows "STAGE n CLEAR" with NEXT STAGE. The HUD shows `STAGE n/3`.
+  - **A game over on any stage** goes back to stage 1: PLAY AGAIN restarts the difficulty, and `nextStage()` refuses to move on after a loss.
+  - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1). Nothing is saved afterwards.
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
@@ -148,6 +153,8 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
+- `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
+- **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
 - The "HUD hearts" tests read the hearts row by its accessible name (`Lives: 2 of 3`) and count lit and dim hearts by their colour: a full row at full lives, hard starting a heart down, and a heart dimming when the player is hit.
 - Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.

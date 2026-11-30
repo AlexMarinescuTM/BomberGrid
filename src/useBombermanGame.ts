@@ -52,7 +52,7 @@ import {
   nextRoamingKind,
   swapRoamingDrop,
 } from "./roamingPowerUps";
-import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES } from "./gameSettings";
+import { DEFAULT_SETTINGS, DIFFICULTIES, GRID_SIZES, STAGES_PER_DIFFICULTY } from "./gameSettings";
 import type { GameSettings } from "./gameSettings";
 import { cellSizeFor } from "./layout";
 import { useFrame, useFrameInterval } from "./frameLoop";
@@ -111,7 +111,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const [explosions, setExplosions] = useState<Explosion[]>([]);
   const [particles, setParticles] = useState<Particle[]>([]);
   const [lives, setLives] = useState(difficulty.lives);
+  // "won" is this stage cleared; the last stage cleared is the difficulty finished
   const [status, setStatus] = useState<"playing" | "won" | "lost">("playing");
+  // which of the difficulty's STAGES_PER_DIFFICULTY stages this is, from 1
+  const [stage, setStage] = useState(1);
   const [flash, setFlash] = useState(false);
   // While playerDeath is set the player is mid-animation: frozen, harmless to
   // touch again, and not yet moved back to spawn. respawnKey remounts the
@@ -997,7 +1000,12 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     (playerDeath !== null || hasDyingEnemy) && !paused
   );
 
-  const restart = useCallback(() => {
+  /**
+   * Starts stage `n` from scratch: a new board with a new door, the
+   * difficulty's enemies, full lives and one bomb. Every stage starts fresh,
+   * so this is all a stage change does beyond the stage number itself.
+   */
+  const startStage = useCallback((n: number) => {
     const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance); // fresh procedural board every round
     const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
     const newDoor = chooseDoorTile(newGrid); // the door hides somewhere new each round
@@ -1049,8 +1057,21 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // bumps the render keys so entities remount at their spawns rather than
     // gliding there from wherever the last round left them
     setRoundKey((k) => k + 1);
+    setStage(n);
     setStatus("playing");
   }, [gridConfig, difficulty]);
+
+  /** PLAY AGAIN: the difficulty over from stage 1, after a game over or after the last stage. */
+  const restart = useCallback(() => startStage(1), [startStage]);
+
+  /**
+   * NEXT STAGE: on to the next one, but only once this stage is cleared and
+   * there is a next one -- clearing the last stage finishes the difficulty.
+   */
+  const nextStage = useCallback(() => {
+    if (status !== "won" || stage >= STAGES_PER_DIFFICULTY) return;
+    startStage(stage + 1);
+  }, [startStage, status, stage]);
 
   // Pauses or resumes the whole simulation -- for a "quit?" confirmation, or
   // any other UI that needs the board to hold perfectly still while it's up.
@@ -1146,7 +1167,10 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     invulnerable: invulnerableUntil > 0,
     respawnKey,
     roundKey,
+    /** Which stage this is, from 1 to STAGES_PER_DIFFICULTY. */
+    stage,
     restart,
+    nextStage,
     paused,
     setPaused,
   };

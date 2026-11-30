@@ -93,6 +93,13 @@ export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
 
 export const DIFFICULTY_IDS: readonly DifficultyId[] = ["easy", "normal", "hard"];
 
+/**
+ * How many stages make up a difficulty. Clearing the last one is finishing the
+ * game on it. Every stage is a fresh round on a new board -- same enemies, full
+ * lives, one bomb -- and a game over goes back to stage 1.
+ */
+export const STAGES_PER_DIFFICULTY = 3;
+
 export type GameSettings = {
   gridSize: GridSizeId;
   difficulty: DifficultyId;

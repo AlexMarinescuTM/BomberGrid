@@ -20,7 +20,7 @@ import * as powerUps from "../src/powerUps";
 import { POWERUP_KINDS } from "../src/powerUps";
 import * as roamingPowerUps from "../src/roamingPowerUps";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
-import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES } from "../src/gameSettings";
+import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES, STAGES_PER_DIFFICULTY } from "../src/gameSettings";
 import { enemyChaseChance, enemyStepMs } from "../src/enemyKinds";
 import type { EnemyKind } from "../src/enemyKinds";
 
@@ -1649,6 +1649,108 @@ describe("the exit door", () => {
 
     expect(result.current.powerUpDrops).toHaveLength(1);
     expect(result.current.powerUpDrops[0]).toMatchObject({ x: 1, y: 1 }); // sidestepped west
+  });
+});
+
+describe("stages", () => {
+  /**
+   * Spawn (1,1) with the door already uncovered beside it at (2,1), and every
+   * enemy dead, so the door is open and one step east clears a stage. The
+   * mocks hand back the same board and door every stage.
+   */
+  function setUpOpenDoorBesideSpawn() {
+    vi.mocked(makeGrid).mockImplementation(() => testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }])
+    );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+  }
+  const clearStage = () => pressKeyTap("ArrowRight"); // through the open door
+  /** Burns the player with their own bomb, then waits out the death animation. */
+  function bombYourself() {
+    pressSpace();
+    advanceGame(BOMB_FUSE_MS + 200);
+    advanceGame(DEATH_ANIM_MS + 100);
+  }
+
+  it("there are 3, and a round starts on the first", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    expect(STAGES_PER_DIFFICULTY).toBe(3);
+    expect(result.current.stage).toBe(1);
+  });
+
+  it("clearing a stage then NEXT STAGE starts the next one fresh, on a new board", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    const startingLives = result.current.lives;
+
+    bombYourself(); // a life down on stage 1...
+    expect(result.current.lives).toBe(startingLives - 1);
+    clearStage();
+    expect(result.current.status).toBe("won");
+    expect(result.current.stage).toBe(1);
+
+    vi.mocked(makeGrid).mockClear();
+    vi.mocked(chooseDoorTile).mockClear();
+    act(() => result.current.nextStage());
+
+    expect(result.current.stage).toBe(2);
+    expect(result.current.status).toBe("playing");
+    expect(makeGrid).toHaveBeenCalledTimes(1); // a new board
+    expect(chooseDoorTile).toHaveBeenCalledTimes(1); // with a new door
+    expect(result.current.player).toEqual({ x: 1, y: 1 }); // back at spawn
+    expect(result.current.lives).toBe(startingLives); // ...and every stage starts with full lives
+  });
+
+  it("clearing the last stage finishes the difficulty: there is no stage after it", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    for (let s = 1; s < STAGES_PER_DIFFICULTY; s++) {
+      clearStage();
+      act(() => result.current.nextStage());
+    }
+    expect(result.current.stage).toBe(STAGES_PER_DIFFICULTY);
+
+    clearStage();
+    expect(result.current.status).toBe("won");
+    act(() => result.current.nextStage()); // nothing to move on to
+    expect(result.current.stage).toBe(STAGES_PER_DIFFICULTY);
+    expect(result.current.status).toBe("won");
+
+    act(() => result.current.restart()); // PLAY AGAIN starts over
+    expect(result.current.stage).toBe(1);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("NEXT STAGE does nothing while the stage is still being played", () => {
+    setUpOpenDoorBesideSpawn();
+    const { result } = renderHook(() => useBombermanGame());
+    act(() => result.current.nextStage());
+    expect(result.current.stage).toBe(1);
+  });
+
+  it("a game over on a later stage goes back to stage 1, not on to the next", () => {
+    setUpOpenDoorBesideSpawn();
+    // hard starts with 2 lives, so two deaths end the run
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty: "hard" }));
+    clearStage();
+    act(() => result.current.nextStage());
+    expect(result.current.stage).toBe(2);
+
+    bombYourself();
+    advanceGame(RESPAWN_INVULN_MS); // let the respawn grace run out
+    bombYourself();
+    expect(result.current.status).toBe("lost");
+
+    act(() => result.current.nextStage()); // losing never advances
+    expect(result.current.stage).toBe(2);
+    expect(result.current.status).toBe("lost");
+
+    act(() => result.current.restart()); // PLAY AGAIN
+    expect(result.current.stage).toBe(1);
+    expect(result.current.status).toBe("playing");
+    expect(result.current.lives).toBe(DIFFICULTIES.hard.lives);
   });
 });
 
