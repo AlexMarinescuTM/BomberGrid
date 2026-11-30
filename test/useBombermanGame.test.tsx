@@ -162,13 +162,17 @@ describe("menu-selected settings", () => {
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
 
+    // Hard, because it is the difficulty whose life total differs from the
+    // default (normal): easy and normal both start with 3, so starting on
+    // either would pass even if the setting were ignored.
+    expect(DIFFICULTIES.hard.lives).not.toBe(DIFFICULTIES.normal.lives);
     const { result } = renderHook(() =>
-      useBombermanGame({ gridSize: "medium", difficulty: "easy" })
+      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
     );
-    expect(result.current.lives).toBe(DIFFICULTIES.easy.lives);
+    expect(result.current.lives).toBe(DIFFICULTIES.hard.lives);
 
     act(() => result.current.restart());
-    expect(result.current.lives).toBe(DIFFICULTIES.easy.lives);
+    expect(result.current.lives).toBe(DIFFICULTIES.hard.lives);
   });
 
   it("reports the selected difficulty's move speed, for the render to match its animation to", () => {

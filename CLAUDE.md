@@ -113,6 +113,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
 - **Respawn grace:** 3s of invulnerability after respawning, shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
 - **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request; hard's 380ms step is intentionally unchanged.
+- **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
 
@@ -121,11 +122,11 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
+- The "HUD hearts" tests read the hearts row by its accessible name (`Lives: 2 of 3`) and count lit and dim hearts by their colour: a full row at full lives, hard starting a heart down, and a heart dimming when the player is hit.
 - Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.
 
 ## Known open items
 
-- **Easy starts with 4 lives** but the HUD draws, and hearts top up to, `MAX_LIVES` = 3, so the fourth life isn't shown. Raised with the owner; not yet decided.
 - **Lint:** 20 pre-existing problems: 16 `react-hooks/refs` (the ref-mirror idiom above), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
 - **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
 - **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.

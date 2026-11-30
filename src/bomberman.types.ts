@@ -27,8 +27,8 @@ export const START_BOMBS = 1;
 export const MAX_BOMBS = 5;
 /**
  * Ceiling a heart pickup can top the player back up to, and equally the number
- * of hearts the HUD draws. Note that easy *starts* above this (4 lives), so a
- * heart cannot appear there until the player has actually dropped below three.
+ * of hearts the HUD draws -- which is why no difficulty starts above it (see
+ * `lives` in gameSettings.ts).
  */
 export const MAX_LIVES = 3;
 /**

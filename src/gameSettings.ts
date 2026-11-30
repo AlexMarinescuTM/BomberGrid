@@ -29,7 +29,12 @@ export type DifficultyConfig = {
   enemyMoveMs: number;
   /** Odds a given enemy step is a deliberate hunt rather than a wander. */
   chaseChance: number;
-  /** Starting (and restart) life total. */
+  /**
+   * Starting (and restart) life total. Never above MAX_LIVES: the HUD draws
+   * exactly that many hearts and a heart pickup only tops up to it, so a life
+   * above it would be invisible. Easy and normal start with a full row of
+   * three; hard starts a heart down, with two.
+   */
   lives: number;
   /**
    * Odds a killed enemy leaves a heart behind, checked before the ordinary
@@ -51,7 +56,7 @@ export type DifficultyConfig = {
  * left at its original pace deliberately -- that reflex is the point there.
  */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
-  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 750, chaseChance: 0.15, lives: 4, heartDropChance: 0.25 },
+  easy: { label: "EASY", enemyCount: 2, enemyMoveMs: 750, chaseChance: 0.15, lives: 3, heartDropChance: 0.25 },
   normal: { label: "NORMAL", enemyCount: 3, enemyMoveMs: 620, chaseChance: 0.25, lives: 3, heartDropChance: 0.5 },
   hard: { label: "HARD", enemyCount: 4, enemyMoveMs: 380, chaseChance: 0.4, lives: 2, heartDropChance: 0.75 },
 };

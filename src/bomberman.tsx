@@ -451,7 +451,13 @@ export default function Bomberman({
           boxSizing: "border-box",
         }}
       >
-        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
+        {/* One heart per possible life: lit for each life left, dim for each
+            one lost. Labelled so a screen reader announces the count too. */}
+        <div
+          role="img"
+          aria-label={`Lives: ${lives} of ${MAX_LIVES}`}
+          style={{ display: "flex", gap: 4, alignItems: "center" }}
+        >
           {Array.from({ length: MAX_LIVES }).map((_, i) => (
             <PixelSprite
               key={i}

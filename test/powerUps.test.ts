@@ -129,7 +129,9 @@ describe("rollHeartDrop", () => {
     expect(rollHeartDrop({ lives: MAX_LIVES, chance: 1, roll: () => 0 })).toBe(false);
   });
 
-  it("never drops above full lives either -- easy starts there", () => {
+  // No difficulty starts above full lives any more, but the guard costs
+  // nothing and keeps the rule "only while short of lives" true by itself.
+  it("never drops above full lives either", () => {
     expect(rollHeartDrop({ lives: MAX_LIVES + 1, chance: 1, roll: () => 0 })).toBe(false);
   });
 
