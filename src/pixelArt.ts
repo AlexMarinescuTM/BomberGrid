@@ -28,21 +28,15 @@ export const PAL = {
   panelHi: "#3a3a63",
   panelLo: "#101021",
 
-  floorA: "#2e2e4a",
-  floorB: "#282840",
-  floorInk: "#21213a",
+  /** Behind the board's tiles -- the darker of the two floor tones. */
+  floorB: "#292942",
 
-  wallHi: "#8390bf",
-  wallMid: "#525f92",
-  wallLo: "#2f3760",
-  wallInk: "#171c34",
-  /** Deeper than the shaded face but short of the outline: the pits in the rock. */
-  wallPit: "#232a4a",
-
-  brickHi: "#e9974a",
-  brickMid: "#bd6229",
-  brickLo: "#833d18",
-  brickInk: "#43200d",
+  // The crate's outline and its main wood tones. Kept here rather than only in
+  // CRATE_COLORS because the crate's debris and its broken shards use them too.
+  brickHi: "#f4ad62",
+  brickMid: "#ad5f24",
+  brickLo: "#7d4015",
+  brickInk: "#2b1306",
 
   ui: "#e9e6d6",
   uiDim: "#8785a6",
@@ -60,71 +54,142 @@ export const PAL = {
 
 // --- sprites ---------------------------------------------------------------
 
+// The player and the enemies are drawn on a 32x32 grid -- twice the detail
+// of the tiles -- and shown at 32px on every grid size, so each art pixel is
+// exactly one screen pixel (see spritePxFor in layout.ts). So are the bombs,
+// pickups and power-up drops further down.
+//
+// The 16-bit look comes from how they are shaded, not just the extra pixels:
+// every material has its own 4-5 tone ramp lit from the top-left, outlines
+// are a dark shade of the material rather than flat black (darkest on the
+// shadow side), a part tucked under another (the body under the head) picks
+// up a cast shadow, the light-to-mid transition is dithered, and a ground
+// shadow sits them on the floor. Keep to those rules when editing them.
+
 export const PLAYER_SPRITE = [
-  "................",
-  ".....KKKKKK.....",
-  "....KhhhhhhK....",
-  "...KhwwwwwwhK...",
-  "...KwKwwwwKwK...",
-  "...KwwwwwwwwK...",
-  "...KhwwwwwwhK...",
-  "....KKKKKKKK....",
-  "...KbbbBBbbbK...",
-  "..KbbbBBBBbbbK..",
-  "..KbbBBBBBBbbK..",
-  "..KbbbBBBBbbbK..",
-  "...KbbbbbbbbK...",
-  "...KbbbbbbbbK...",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "................................",
+  "............qqqqqqqq............",
+  "..........qqBlBllllbKq..........",
+  ".........qlBBBllllbbbdK.........",
+  "........qBBBBBBllllbbddK........",
+  ".......qlBBBllllllbbbddnK.......",
+  ".......qBBBlqqqqqqqqbddnK.......",
+  "......qllllqWWWWwwwwqddnnK......",
+  "......qllqqWWWWwwwwwsqqnnK......",
+  "......qlqWWWWKwwwwWKssgqnK......",
+  "......qbWWWwKKwwwsKKsgggnK......",
+  "......qqwwwwKKwwssKKggggqK......",
+  "......oswwwwwwwssssggggggK......",
+  ".......KswswssssssggggggK.......",
+  "........KssssssggggggggK........",
+  ".........KggggggggggggK.........",
+  "..........KoooggggoooK..........",
+  ".........qlnnnoooonnndK.........",
+  ".......oolBBBlnnnnbbbdnKo.......",
+  "......oWWllBllllbbbbddnWwK......",
+  ".....oWWWwllllllbbbddnWWwsK.....",
+  ".....oWWwsglllbbbbdddWWWwsK.....",
+  ".....owwsgoblbbbbdddnowwsgK.....",
+  ".....ossgonbbbbyyddnnnogggK.....",
+  "......KKKqqqqqqyyqqqqqqKKK......",
+  ".........KqdddddnnnnnqK.........",
+  "........KPpqqnnnnnnqqppK........",
+  "........KPPppqqnnqqppppK........",
+  "........KPPppppKKppppppK........",
+  ".......zzKKppKKzzKKppKKzz.......",
+  "..........zKKzzzzzzKKz..........",
 ] as const;
 
 export const PLAYER_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  h: "#1f5f96",
-  w: "#f2f7ff",
-  b: "#2f8fd6",
-  B: "#7fd4ff",
+  K: "#0b0f22", // outline on the shadow side, pupils
+  q: "#0f2752", // suit and cap outline on the lit side, the belt, the cap's brim
+  n: "#1b4887", // suit: deepest shade
+  d: "#2766b0", // suit: shadow
+  b: "#3189d4", // suit
+  l: "#5fb6f1", // suit: light
+  B: "#b0e4ff", // suit: highlight
+  o: "#2a3258", // head and gloves: outline on the lit side
+  g: "#7f8bb2", // head and gloves: deepest shade
+  s: "#b7c0dc", // head and gloves: shadow
+  w: "#e7ecf7", // head and gloves
+  W: "#ffffff", // head and gloves: light, and the glint in each eye
+  p: "#2a2156", // boots: shadow
+  P: "#4b3f98", // boots
+  y: "#ffd23d", // belt buckle
+  z: "#191a2c", // ground shadow
 };
 
-/** Breathing in: head sits a pixel higher and the torso stretches to match. */
+/** Breathing in: head and hands a pixel higher, the suit stretching to match. */
 const PLAYER_INHALE = [
-  ".....KKKKKK.....",
-  "....KhhhhhhK....",
-  "...KhwwwwwwhK...",
-  "...KwKwwwwKwK...",
-  "...KwwwwwwwwK...",
-  "...KhwwwwwwhK...",
-  "....KKKKKKKK....",
-  "...KbbbBBbbbK...",
-  "..KbbbBBBBbbbK..",
-  "..KbbBBBBBBbbK..",
-  "..KbbBBBBBBbbK..",
-  "..KbbbBBBBbbbK..",
-  "...KbbbbbbbbK...",
-  "...KbbbbbbbbK...",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "............qqqqqqqq............",
+  "..........qqlBllllbbKq..........",
+  ".........qBBBBBllllbbdK.........",
+  "........qBBBBBllllbbbbdK........",
+  ".......qBBBBBlllllbbbddnK.......",
+  ".......qlBlBqqqqqqqqbddnK.......",
+  "......qlllBqWWWWWwwwqddnnK......",
+  "......qllqqWWWWWwwwwsqqnnK......",
+  "......qlqWWWWKWwwwWKssgqnK......",
+  "......qbwWwWKKwwwwKKsgggnK......",
+  "......qqwwwwKKwwwsKKggggqK......",
+  "......oswwwwwwssssgggggggK......",
+  ".......KsswswssssgggggggK.......",
+  "........KsssssssgggggggK........",
+  ".........KggsgggggggggK.........",
+  "..........KoooggggoooK..........",
+  ".........qBnnnoooonnndK.........",
+  ".......ooqBBBBnnnnbbddKoo.......",
+  "......oWWlBBBllllbbbddnWwK......",
+  ".....oWWWwllllllbbbbddWWwsK.....",
+  ".....oWWwsgllllbbbbddWWWwsK.....",
+  ".....owwsgolblbbbbddnowwsgK.....",
+  ".....ossgonbbbbyyddnnnogggK.....",
+  "......KKKqqqqqqyyqqqqqqKKK......",
+  "........qdbdbddddnnnnnnK........",
+  ".........KqdddnnnnnnnqK.........",
+  "........KPpqqnnnnnnqqppK........",
+  "........KPPppqqnnqqppppK........",
+  "........KPPppppKKppppppK........",
+  ".......zzKKppKKzzKKppKKzz.......",
+  "..........zKKzzzzzzKKz..........",
 ] as const;
 
-/** Blink: the pupils widen into closed lids. */
+/** Blink: the eyes close to a line. */
 const PLAYER_BLINK = [
-  "................",
-  ".....KKKKKK.....",
-  "....KhhhhhhK....",
-  "...KhwwwwwwhK...",
-  "...KwKKwwKKwK...",
-  "...KwwwwwwwwK...",
-  "...KhwwwwwwhK...",
-  "....KKKKKKKK....",
-  "...KbbbBBbbbK...",
-  "..KbbbBBBBbbbK..",
-  "..KbbBBBBBBbbK..",
-  "..KbbbBBBBbbbK..",
-  "...KbbbbbbbbK...",
-  "...KbbbbbbbbK...",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "................................",
+  "............qqqqqqqq............",
+  "..........qqBlBllllbKq..........",
+  ".........qlBBBllllbbbdK.........",
+  "........qBBBBBBllllbbddK........",
+  ".......qlBBBllllllbbbddnK.......",
+  ".......qBBBlqqqqqqqqbddnK.......",
+  "......qllllqWWWWwwwwqddnnK......",
+  "......qllqqWWWWwwwwwsqqnnK......",
+  "......qlqWWWWWwwwwssssgqnK......",
+  "......qbWWWwWwwwwssssgggnK......",
+  "......qqwwwwKKwwssKKggggqK......",
+  "......oswwwwwwwssssggggggK......",
+  ".......KswswssssssggggggK.......",
+  "........KssssssggggggggK........",
+  ".........KggggggggggggK.........",
+  "..........KoooggggoooK..........",
+  ".........qlnnnoooonnndK.........",
+  ".......oolBBBlnnnnbbbdnKo.......",
+  "......oWWllBllllbbbbddnWwK......",
+  ".....oWWWwllllllbbbddnWWwsK.....",
+  ".....oWWwsglllbbbbdddWWWwsK.....",
+  ".....owwsgoblbbbbdddnowwsgK.....",
+  ".....ossgonbbbbyyddnnnogggK.....",
+  "......KKKqqqqqqyyqqqqqqKKK......",
+  ".........KqdddddnnnnnqK.........",
+  "........KPpqqnnnnnnqqppK........",
+  "........KPPppqqnnqqppppK........",
+  "........KPPppppKKppppppK........",
+  ".......zzKKppKKzzKKppKKzz.......",
+  "..........zKKzzzzzzKKz..........",
 ] as const;
 
 /** Idle loop: settle, breathe in, settle, blink. */
@@ -137,62 +202,110 @@ export const PLAYER_IDLE_FRAMES = [
 export const PLAYER_IDLE_MS = 1000;
 
 export const ENEMY_SPRITE = [
-  "................",
-  "................",
-  "......KKKK......",
-  "....KKrrrrKK....",
-  "...KrrrrrrrrK...",
-  "..KrrrrrrrrrrK..",
-  "..KrKwwrrwwKrK..",
-  "..KrKwKrrKwKrK..",
-  "..KrrrrrrrrrrK..",
-  "..KrrdddddrrrK..",
-  "..KrrrrrrrrrrK..",
-  "..KRrrrrrrrrRK..",
-  "..KrrrrrrrrrrK..",
-  "...KrrrrrrrrK...",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "............mmmmmmmm............",
+  "..........mmLLLLLLLRKm..........",
+  "........mmLHLHLLLLRRRRKm........",
+  ".......mHHHHHLHLLLLRRRRrK.......",
+  "......mLHHHHLHLLLLRRRRrrmK......",
+  ".....mLHKKHHHLLLLLLRRRKKrmK.....",
+  ".....mLHLHKKKLLLLLRKKKrrrmK.....",
+  "....mLHLHLwwLLLLLRRRwwrrrmmK....",
+  "....mLLLLwwwwLLLRRRwwwwrmmmK....",
+  "....mLLLLwwKKLLRRRRKKwwrmmmK....",
+  "....mLLLLewKKLRRRRRKKwemmmmK....",
+  "....mRLLLLeeLRRRRRRreermmmmK....",
+  "....mRRRRRRRRRRRrrrrrrmmmmmK....",
+  "....mRRRRRRRKKKKKKKKrmmmmmmK....",
+  ".....KrRRRRRrKwKKwKmmmmmmmK.....",
+  ".....mrrRrRrrrwrrwmmmmmmmmK.....",
+  "......KrrrrrrrmrmmmmmmmmmK......",
+  ".......KmmrmrmmmmmmmmmmmK.......",
+  "........KmmmmmmmmmmmmmmK........",
+  ".......mLLRmmmmmmmmmmRrmK.......",
+  ".......mRRrrmKKKKKKRRrrmK.......",
+  ".......mmmmmmKzzzzmmmmmmK.......",
+  ".....zzzKKKKKzzzzzzKKKKKzzz.....",
+  ".........zzzzzzzzzzzzzz.........",
 ] as const;
 
-/** Squash: the blob settles, flattening and bulging out at the waist. */
+/** Squash: the blob settles, flattening and spreading at the base. */
 const ENEMY_SQUASH = [
-  "................",
-  "................",
-  "................",
-  "......KKKK......",
-  "....KKrrrrKK....",
-  "...KrrrrrrrrK...",
-  "..KrKwwrrwwKrK..",
-  "..KrKwKrrKwKrK..",
-  "..KrrrrrrrrrrK..",
-  ".KrrdddddddrrrK.",
-  ".KrrrrrrrrrrrrK.",
-  ".KRrrrrrrrrrrRK.",
-  "..KrrrrrrrrrrK..",
-  "...KrrrrrrrrK...",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "............mmmmmmmm............",
+  ".........mmmLLLLLLLRKmm.........",
+  ".......mmHLHLHLLLLLRRRrKm.......",
+  "......mLHHHHHLHLLLLRRRRrrK......",
+  ".....mLHHHHHLLLLLLRRRRRrrrK.....",
+  "....mLHHKKHLHLLLLLLRRRKKrrmK....",
+  "....mLLHLHKKKLLLLLRKKKrrrrmK....",
+  "...mLLHLHLwwLLLLLRRRwwrrrmmmK...",
+  "...mLLLLLwwwwLRRRRRwwwwrmmmmK...",
+  "...mLLLLLwwKKRRRRRRKKwwrmmmmK...",
+  "...mRLLLLewKKRRRRRrKKwemmmmmK...",
+  "...mRRRRRReeRRRRRrrreemmmmmmK...",
+  "...mrRRRRRRRRRrrrrrrmmmmmmmmK...",
+  "....KrRRRRRrKKKKKKKKmmmmmmmK....",
+  ".....KrrrrrrrKwKKwKmmmmmmmK.....",
+  "......KrrrrrrmwmmwmmmmmmmK......",
+  ".......KmmmmmmmmmmmmmmmmK.......",
+  ".......mLLmmmmmmmmmmmmrmK.......",
+  ".......mRRrrmKKKKKKRRrrmK.......",
+  ".......mmmmmmKzzzzmmmmmmK.......",
+  "....zzzzKKKKKzzzzzzKKKKKzzzz....",
+  "........zzzzzzzzzzzzzzzz........",
 ] as const;
 
 /** Stretch: it bounces up, drawing in at the sides. */
 const ENEMY_STRETCH = [
-  "................",
-  "......KKKK......",
-  "....KKrrrrKK....",
-  "...KrrrrrrrrK...",
-  "..KrrrrrrrrrrK..",
-  "..KrKwwrrwwKrK..",
-  "..KrKwKrrKwKrK..",
-  "..KrrrrrrrrrrK..",
-  "...KrdddddrrK...",
-  "...KrrrrrrrrK...",
-  "...KRrrrrrrRK...",
-  "...KrrrrrrrrK...",
-  "...KrrrrrrrrK...",
-  "....KrrrrrrK....",
-  "....KK....KK....",
-  "................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "............mmmmmmmm............",
+  "..........mmLLLLLLLRKm..........",
+  ".........mLHLHLLLLRRRrK.........",
+  "........mHHHHHHLLLLRRRrK........",
+  ".......mLHHHHHLLLLRRRRrrK.......",
+  "......mLHHHHHLLLLLLRRRrrmK......",
+  "......mLKKHHLLLLLLRRRRKKmK......",
+  "......mLHHKKKLLLLRRKKKrrmK......",
+  ".....mLLLLwwLLLLRRRRwwrrmmK.....",
+  ".....mLLLwwwwLLLLRRwwwwmmmK.....",
+  ".....mLLLwwKKLRRRRRKKwwmmmK.....",
+  ".....mLLLewKKRRRRRRKKwemmmK.....",
+  ".....mRLLLeeRRRRRRrreemmmmK.....",
+  ".....mRRLRRRRRRRRrrrrmmmmmK.....",
+  ".....mRRRRRRKKKKKKKKmmmmmmK.....",
+  "......KRRRRRRKwKKwKmmmmmmK......",
+  "......mrrRrRrrwrrwmmmmmmmK......",
+  "......mrrrrrrrrrrmmmmmmmmK......",
+  ".......KmrrrrrmmmmmmmmmmK.......",
+  "........KmrmmmmmmmmmmmmK........",
+  "........mKmmmmmmmmmmmmKm........",
+  ".......mLLRrmmmmmmmmLRrmK.......",
+  ".......mRRrrmKKKKKKRRrrmK.......",
+  ".......mmmmmmKzzzzmmmmmmK.......",
+  "......zzKKKKKzzzzzzKKKKKzz......",
+  ".........zzzzzzzzzzzzzz.........",
 ] as const;
 
 /** Idle loop: rest, squash, rest, stretch -- a slow blobby bounce. */
@@ -205,192 +318,574 @@ export const ENEMY_IDLE_FRAMES = [
 export const ENEMY_IDLE_MS = 640;
 
 export const ENEMY_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  r: "#d63a4a",
-  R: "#ff7a86",
-  d: "#8b1f2e",
-  w: "#ffffff",
+  K: "#1a0610", // outline on the shadow side, pupils, brows, mouth
+  m: "#5c1020", // outline on the lit side, deepest shade
+  r: "#9c2031", // shadow
+  R: "#d33b4c", // body
+  L: "#f26b78", // light
+  H: "#ffc0c7", // highlight
+  w: "#ffffff", // eye whites, fangs
+  e: "#bfc6dd", // eye whites in shadow
+  z: "#191a2c", // ground shadow
 };
 
-// The fuse burning down. Only the three fuse rows change between frames -- the
-// bomb body is identical throughout, so the casing sits perfectly still while
-// the spark eats its way toward the cap.
-const BOMB_BODY = [
-  ".......cc.......",
-  "......cccc......",
-  ".....KKKKKK.....",
-  "....KKhhddKK....",
-  "...KhhddddddK...",
-  "...KhdddddddK...",
-  "...KhdddddddK...",
-  "...KddddddddK...",
-  "...KddddddddK...",
-  "...KddddddddK...",
-  "....KKddddKK....",
-  ".....KKKKKK.....",
+/**
+ * The enemy as a 16x16 icon, for the HUD's enemy counter, which is far too
+ * small for the 32x32 sprite. Hand-placed: symmetric about the middle, brows
+ * slanting in, pupils turned in, fangs -- the same face, at a glance.
+ */
+export const ENEMY_ICON_SPRITE = [
+  "................",
+  ".....mmmmmm.....",
+  "...mmLLLRRRmm...",
+  "..mLHLLRRRRRrK..",
+  ".mLLRRRRRRRRrrK.",
+  ".mLRKRRRRRRKRrK.",
+  ".mRRRKKRRKKRRrK.",
+  ".mRRRwwRRwwRrrK.",
+  ".mRRRwKRRKwRrrK.",
+  ".mRRRRRRRRRRrrK.",
+  ".mrRRKKKKKKRrrK.",
+  ".mrrRRwRRwRrrrK.",
+  "..mrrrrrrrrrrK..",
+  "...KrrKKKKrrK...",
+  "...KKK....KKK...",
   "................",
 ] as const;
 
-const bombFrame = (fuse: readonly string[]) => [...fuse, ...BOMB_BODY] as const;
+export const ENEMY_ICON_COLORS: Record<string, string> = {
+  K: "#1a0610", // outline on the shadow side, brows, mouth
+  m: "#5c1020", // outline on the lit side
+  r: "#9c2031", // shadow
+  R: "#d33b4c", // body
+  L: "#f26b78", // light
+  H: "#ffc0c7", // highlight
+  w: "#ffffff", // eyes, fangs
+};
 
-/** Freshly lit: full cord, flame burning at the far tip. */
-export const BOMB_SPRITE = bombFrame([
-  ".........sSs....",
-  "........ff......",
-  ".......f........",
-]);
+// --- objects on the board ----------------------------------------------------
+// Bombs, bomb pickups and power-up drops are drawn at 32px like the characters,
+// so they are 32x32 art at 1:1 and follow the same rules: a ramp per material
+// lit from the top-left, dark coloured outlines, a ground shadow under anything
+// that stands on the floor. Each power-up also has a 16x16 icon for the header
+// strip, drawn 1:1 at 16px -- the 32px art would break up shrunk that far.
 
+// The fuse burning down: the cord shortens and the spark rides it in toward
+// the cap, then flares as it gets there. The casing is the same in every frame,
+// so it sits perfectly still while the spark moves.
 export const BOMB_FUSE_FRAMES = [
-  BOMB_SPRITE,
-  bombFrame([
-    "................",
-    "........sSs.....",
-    ".......f........",
-  ]),
-  bombFrame([
-    "................",
-    "................",
-    ".......sSs......",
-  ]),
-  // flame has burned down to the cap and flares -- about to go off
-  bombFrame([
-    "................",
-    "................",
-    "......sSSs......",
-  ]),
+  [
+    "......................S.........",
+    ".....................SYS........",
+    "....................SYXYS.......",
+    "..................gf.SYS........",
+    ".................f....S.........",
+    "................g...............",
+    "............uuuufuu.............",
+    "...........uppppppou............",
+    "...........uppppponu............",
+    "...........kpoooonnu............",
+    ".........kkduuuuuuucKk..........",
+    "........kdeeeddddddccbK.........",
+    ".......kdeeededdddccccbK........",
+    "......kdeWWeeddddddccbbaK.......",
+    "......keeWeeddddddccccbbK.......",
+    ".....kddeeeddddddccccbbbaK......",
+    ".....kddddddddddccccbbbbaK......",
+    "....kddddddddddccccccbbaaaK.....",
+    "....kdddddddddccccccbbaaaaK.....",
+    "....kcdddddddccccccbbbaaaaK.....",
+    "....kccdddccccccccbbbaaaaaK.....",
+    "....kcccdccccccccbbbbaaaaaK.....",
+    ".....KccccccccbbbbbbaaaaaK......",
+    ".....kcccccccbbbbbbaaaaaaK......",
+    "......KbbcbbbbbbaaaaaaaaK.......",
+    "......kbbbbbbbbaaaaaaaaaK.......",
+    ".......KababaaaaaaaaaaaK........",
+    "........KaaaaaaaaaaaaaK.........",
+    ".........KKaaaaaaaaaKK..........",
+    "........zzzKKKaaaKKKzzz.........",
+    "......zzzzzzzzKKKzzzzzzzz.......",
+    ".........zzzzzzzzzzzzz..........",
+  ],
+  [
+    "................................",
+    "....................S...........",
+    "...................SYS..........",
+    "..................SYXYS.........",
+    ".................f.SYS..........",
+    "................g...S...........",
+    "............uuuufuu.............",
+    "...........uppppppou............",
+    "...........uppppponu............",
+    "...........kpoooonnu............",
+    ".........kkduuuuuuucKk..........",
+    "........kdeeeddddddccbK.........",
+    ".......kdeeededdddccccbK........",
+    "......kdeWWeeddddddccbbaK.......",
+    "......keeWeeddddddccccbbK.......",
+    ".....kddeeeddddddccccbbbaK......",
+    ".....kddddddddddccccbbbbaK......",
+    "....kddddddddddccccccbbaaaK.....",
+    "....kdddddddddccccccbbaaaaK.....",
+    "....kcdddddddccccccbbbaaaaK.....",
+    "....kccdddccccccccbbbaaaaaK.....",
+    "....kcccdccccccccbbbbaaaaaK.....",
+    ".....KccccccccbbbbbbaaaaaK......",
+    ".....kcccccccbbbbbbaaaaaaK......",
+    "......KbbcbbbbbbaaaaaaaaK.......",
+    "......kbbbbbbbbaaaaaaaaaK.......",
+    ".......KababaaaaaaaaaaaK........",
+    "........KaaaaaaaaaaaaaK.........",
+    ".........KKaaaaaaaaaKK..........",
+    "........zzzKKKaaaKKKzzz.........",
+    "......zzzzzzzzKKKzzzzzzzz.......",
+    ".........zzzzzzzzzzzzz..........",
+  ],
+  [
+    "................................",
+    "................................",
+    "................................",
+    ".................S..............",
+    "................SYS.............",
+    "...............SYXYS............",
+    "............uuuuSYS.............",
+    "...........upppppSou............",
+    "...........uppppponu............",
+    "...........kpoooonnu............",
+    ".........kkduuuuuuucKk..........",
+    "........kdeeeddddddccbK.........",
+    ".......kdeeededdddccccbK........",
+    "......kdeWWeeddddddccbbaK.......",
+    "......keeWeeddddddccccbbK.......",
+    ".....kddeeeddddddccccbbbaK......",
+    ".....kddddddddddccccbbbbaK......",
+    "....kddddddddddccccccbbaaaK.....",
+    "....kdddddddddccccccbbaaaaK.....",
+    "....kcdddddddccccccbbbaaaaK.....",
+    "....kccdddccccccccbbbaaaaaK.....",
+    "....kcccdccccccccbbbbaaaaaK.....",
+    ".....KccccccccbbbbbbaaaaaK......",
+    ".....kcccccccbbbbbbaaaaaaK......",
+    "......KbbcbbbbbbaaaaaaaaK.......",
+    "......kbbbbbbbbaaaaaaaaaK.......",
+    ".......KababaaaaaaaaaaaK........",
+    "........KaaaaaaaaaaaaaK.........",
+    ".........KKaaaaaaaaaKK..........",
+    "........zzzKKKaaaKKKzzz.........",
+    "......zzzzzzzzKKKzzzzzzzz.......",
+    ".........zzzzzzzzzzzzz..........",
+  ],
+  [
+    "................................",
+    "................................",
+    "................................",
+    ".............R..S..R............",
+    "..............SSYSS.............",
+    "..............SYXYS.............",
+    "............uSYXXXYS............",
+    "...........uppSYXYSu............",
+    "...........uppSSYSSu............",
+    "...........kpRooSnnR............",
+    ".........kkduuuuuuucKk..........",
+    "........kdeeeddddddccbK.........",
+    ".......kdeeededdddccccbK........",
+    "......kdeWWeeddddddccbbaK.......",
+    "......keeWeeddddddccccbbK.......",
+    ".....kddeeeddddddccccbbbaK......",
+    ".....kddddddddddccccbbbbaK......",
+    "....kddddddddddccccccbbaaaK.....",
+    "....kdddddddddccccccbbaaaaK.....",
+    "....kcdddddddccccccbbbaaaaK.....",
+    "....kccdddccccccccbbbaaaaaK.....",
+    "....kcccdccccccccbbbbaaaaaK.....",
+    ".....KccccccccbbbbbbaaaaaK......",
+    ".....kcccccccbbbbbbaaaaaaK......",
+    "......KbbcbbbbbbaaaaaaaaK.......",
+    "......kbbbbbbbbaaaaaaaaaK.......",
+    ".......KababaaaaaaaaaaaK........",
+    "........KaaaaaaaaaaaaaK.........",
+    ".........KKaaaaaaaaaKK..........",
+    "........zzzKKKaaaKKKzzz.........",
+    "......zzzzzzzzKKKzzzzzzzz.......",
+    ".........zzzzzzzzzzzzz..........",
+  ],
+] as const;
+
+/** Freshly lit: full cord, the spark at its far end. */
+export const BOMB_SPRITE = BOMB_FUSE_FRAMES[0];
+
+/** The bomb as a 16x16 icon, for the HUD's row of bomb slots. */
+export const BOMB_ICON_SPRITE = [
+  "..........Y.....",
+  ".........YXY....",
+  "........f.Y.....",
+  "......uuu.......",
+  ".....kppou......",
+  "...kkeuuucKk....",
+  "..kdeedddccbK...",
+  "..keWedddccbK...",
+  ".kddddddccbbaK..",
+  ".kdddddcccbaaK..",
+  ".kcddccccbbaaK..",
+  ".kcccccbbbaaaK..",
+  "..KbcbbbaaaaK...",
+  "..kabbaaaaaaK...",
+  "...KKaaaaaKK....",
+  ".....KKKKK......",
 ] as const;
 
 export const BOMB_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  d: "#2b2b3d",
-  h: "#6d6d8c",
-  c: "#d0a33c",
-  f: "#7a5a30", // unlit cord, kept dark so the flame reads against it
-  s: PAL.fire2, // flame edge
-  S: PAL.fire0, // white-hot core
+  K: "#06060c", // outline on the shadow side
+  k: "#11111c", // outline on the lit side
+  a: "#1a1a2a", // casing: deepest shade
+  b: "#28283f", // casing: shadow
+  c: "#3a3a59", // casing
+  d: "#5a5a86", // casing: light
+  e: "#9d9dcb", // casing: highlight
+  W: "#ffffff", // glint
+  u: "#3d2a08", // cap outline
+  n: "#8a6420", // cap: shadow
+  o: "#c8942e", // cap
+  p: "#f2c75a", // cap: light
+  f: "#8a6a3a", // fuse cord
+  g: "#4f3a1c", // fuse cord, shaded side
+  S: PAL.fire2, // spark: edge
+  Y: PAL.fire1, // spark
+  X: PAL.fire0, // spark: white-hot core
+  R: PAL.fire3, // the flare's rays
+  z: "#191a2c", // ground shadow
 };
 
+/** A bomb pickup: a bevelled green panel with an unlit bomb in its well, and a "+". */
 export const PICKUP_SPRITE = [
-  "................",
-  "..gggggggggggg..",
-  ".gGGGGGGGGGGGGg.",
-  ".gG.......s..Gg.",
-  ".gG.....cc...Gg.",
-  ".gG...KKKK...Gg.",
-  ".gG..KddddK..Gg.",
-  ".gG.KhdddddK.Gg.",
-  ".gG.KhdddddK.Gg.",
-  ".gG.KddddddK.Gg.",
-  ".gG..KddddK..Gg.",
-  ".gG...KKKK...Gg.",
-  ".gGGGGGGGGGGGGg.",
-  "..gggggggggggg..",
-  "................",
-  "................",
+  "................................",
+  "................................",
+  "......GGGGGGGGGGGGGGGGGGGG......",
+  "....GGllllllllljljljjjjjjiGG....",
+  "...GlllllllljljljjjjjjjjjijhG...",
+  "...GlllljjjjjjjjjjjjjjjjijihG...",
+  "..GllljjjjjjijijiiiiiiiiiihihG..",
+  "..GjljjjmmmmmmmmmmmmmmmmiiihhG..",
+  "..GjjjjmmmmmmmmmmmmmmmmmqihhhG..",
+  "..GjljjmmmmmmmmmmgmmmmmmqihhhG..",
+  "..GjjjimmmmmmuuufmmmmmmmqihhhG..",
+  "..GjjjjmmmmmupppoummmmmmqihhhG..",
+  "..GjjjimmmmkkuuuuukmmmmmqihhhG..",
+  "..GjjjjmmmkeeedddcbKmmmmqihhhG..",
+  "..GjjjimmkdeedddccbaKmmmqihhhG..",
+  "..GjjjjmmkdeWdddccbaKmmmqihhhG..",
+  "..GjjjimkddddddccbbaaKmmqihhhG..",
+  "..GjjjjmkcddddcccbbaaKmmqihhhG..",
+  "..GjjjimkcccccccbbaaaKmmqihhhG..",
+  "..GjjjimmKccccbbbaaaKPKmqihhhG..",
+  "..GjjjimmkbbbbbaaaaKPPPKqihhhG..",
+  "..GjjjimmmKaaaaaaaaKKPKmqihhhG..",
+  "..GjjjimmmmKKaaaaKKmmKmmqihhhG..",
+  "..GjjjimmmmmmKKKKmmmmmmqqihhhG..",
+  "..GjiiiiqqqqqqqqqqqqqqqqihhhhG..",
+  "..GhiiiiiiiiiiiiiiiiiiiiihhhhG..",
+  "...GihhihhhhhhhhhhhhhhhhhhhhG...",
+  "...GhhhhhhhhhhhhhhhhhhhhhhhhG...",
+  "....GGhhhhhhhhhhhhhhhhhhhhGG....",
+  "......GGGGGGGGGGGGGGGGGGGG......",
+  "................................",
+  "................................",
 ] as const;
 
 export const PICKUP_COLORS: Record<string, string> = {
-  g: "#1f6b34",
-  G: PAL.green,
-  K: PAL.ink,
-  d: "#2b2b3d",
-  h: "#6d6d8c",
-  c: "#d0a33c", // bomb cap, matching BOMB_COLORS
-  s: PAL.fire2, // flame, matching BOMB_COLORS
+  ...BOMB_COLORS, // the bomb in the well
+  G: "#0a2b16", // panel outline
+  h: "#145a2b", // panel: shadow
+  i: "#21843d", // panel
+  j: "#46b85b", // panel: light
+  l: "#a8f0a8", // panel: highlight
+  m: "#0d2a17", // the well
+  q: "#1a4a2a", // the well's lit lower edge
+  P: "#fff1a8", // the "+"
 };
 
-/** Invincibility: a five-point star. */
+/** Invincibility: a five-point star, inflated and lit like the rest. */
 export const STAR_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  "...............kk...............",
+  "..............kecK..............",
+  "..............kdaK..............",
+  "..............kebK..............",
+  ".............keedbK.............",
+  ".............kdebaK.............",
+  "............keedccbK............",
+  "............WdddcbaK............",
+  "....kkkkkkkkWWddcaaKkkkkkkkk....",
+  "...keddddddddeddcbcddddddddbK...",
+  "...kcdededddeeedccdddddddcaaK...",
+  "....KbccdddddddccccdddcbaaaK....",
+  ".....KbbbbccdccccccccbaaaaK.....",
+  "......KbabbccccccccbaaaaaK......",
+  ".......KKbbcdccccccbaaaKK.......",
+  ".........KcddccccccbaaK.........",
+  ".........kdddccccccbaaK.........",
+  ".........kdddcbbbbbbaaK.........",
+  ".........kdddbaaabcbaaK.........",
+  "........keedbaaaabbbbbbK........",
+  "........kddbaaaKKbbabbaK........",
+  "........kdcaaaK..KaabaaK........",
+  ".......kedaaKK....KKbbbaK.......",
+  ".......kdaaK........KaaaK.......",
+  ".......kaKK..........KKaK.......",
+  "........K..............K........",
+  "................................",
+  "................................",
+  "................................",
+] as const;
+export const STAR_ICON_SPRITE = [
   "................",
-  ".......KK.......",
-  "......KssK......",
-  "......KssK......",
-  ".....KssssK.....",
-  "KKKKKssssssKKKKK",
-  "KssssssssssssssK",
-  ".KssssssssssssK.",
-  "..KssssssssssK..",
-  "...KssssssssK...",
-  "...KsssKKsssK...",
-  "..KsssK..KsssK..",
-  ".KsssK....KsssK.",
-  ".KssK......KssK.",
-  ".KKK........KKK.",
+  "................",
+  ".......kk.......",
+  "......kecK......",
+  "......kdbK......",
+  "..kkkkWdccKkkk..",
+  ".kdddeedccdddaK.",
+  "..KcdddccccbaK..",
+  "...KbcccccaaK...",
+  "....KddccbaK....",
+  "....kdcbbaaK....",
+  "....kdaaaaaK....",
+  "...keaKKKKbbK...",
+  "...kaK....KaK...",
+  "....K......K....",
   "................",
 ] as const;
 
 export const STAR_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  s: PAL.gold,
+  K: "#1c1200", // outline on the shadow side
+  k: "#5a3c00", // outline on the lit side
+  a: "#7a5406", // deepest shade
+  b: "#b8820c", // shadow
+  c: "#f0b81a", // gold
+  d: "#ffe066", // light
+  e: "#fff8cc", // highlight
+  W: "#ffffff", // twinkle
 };
 
-/** Pierce: the cross a blast carves out, with the arms flared so it reads as a burst. */
+/**
+ * Pierce: a burst of flame with its four arms flared, banded from a white-hot
+ * core out to red. Fire gives off light rather than catching it, so it is
+ * banded by distance from the centre instead of lit from the top-left.
+ */
+export const BLAST_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "...............KK...............",
+  "..............KRRK..............",
+  ".............KRRRRK.............",
+  ".............KRRSRK.............",
+  ".............KRSSSK.............",
+  "............KRSSSSRK............",
+  "...........KRSSYYSRRK...........",
+  "......KKKKKRSSSYYSSRRKKKKK......",
+  "..KKKKRRRRRSSSYXYYSSRRRRRRKKKK..",
+  ".KRRRRSSSSSSYYYXXYYSSSSSSRRRRRK.",
+  "KRRRRSSSSYYYYXXXXXXXYYYYSSSSRRRK",
+  "KRRRSSSSYYYYXXXXXXXYYYYSSSSRRRRK",
+  ".KRRRRRSSSSSSYYXXYYYSSSSSSRRRRK.",
+  "..KKKKRRRRRRSSYYXYSSSRRRRRKKKK..",
+  "......KKKKKRRSSYYSSSRKKKKK......",
+  "...........KRRSYYSSRK...........",
+  "............KRSSSSRK............",
+  ".............KSSSRK.............",
+  ".............KRSRRK.............",
+  ".............KRRRRK.............",
+  "..............KRRK..............",
+  "...............KK...............",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+] as const;
 export const BLAST_ICON_SPRITE = [
   "................",
   "................",
-  ".....KKKKKK.....",
-  ".....KffffK.....",
-  "......KffK......",
-  "..KKKKKffKKKKK..",
-  "..KffffffffffK..",
-  ".KffffffffffffK.",
-  "..KffffffffffK..",
-  "..KKKKKffKKKKK..",
-  "......KffK......",
-  ".....KffffK.....",
-  ".....KKKKKK.....",
-  "................",
+  ".......KK.......",
+  "......KRRK......",
+  "......KSSK......",
+  ".....KRSSRK.....",
+  ".KKKKRSYYSRKKKK.",
+  "KRRSSYYXXYYSSRRK",
+  "KRRSSYYXXYYSSRRK",
+  ".KKKKRSYYSRKKKK.",
+  ".....KRSSRK.....",
+  "......KSSK......",
+  "......KRRK......",
+  ".......KK.......",
   "................",
   "................",
 ] as const;
 
-export const BLAST_ICON_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  f: PAL.fire2,
+export const BLAST_COLORS: Record<string, string> = {
+  K: "#3a0a04", // outline
+  R: "#d63a1a", // outer flame
+  S: PAL.fire2, // flame
+  Y: PAL.fire1, // inner flame
+  X: PAL.fire0, // white-hot core
 };
 
-/** Bomb kick: a boot swinging right, with speed lines trailing off its heel. */
+/** Bomb kick: a boot, cuff and sole picked out, with speed lines trailing off its heel. */
 export const BOOT_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  "..........kkkkkkkkk.............",
+  ".........kwwwwwwwwwK............",
+  ".........kwwwwwwwwvK............",
+  ".........kwwwwwwwvvK............",
+  ".........kwwwwwwvvvK............",
+  ".........kddddccbaaK............",
+  "........keeedcccbaaK............",
+  "........kdeddcccbaaK............",
+  ".YYYYY..kddddcccbaaK............",
+  "........kdddccccbaaK............",
+  "........kddddcccbaaK............",
+  "........kdddccccbaaKk...........",
+  "...YYY..kdddcccccbcdcKkk........",
+  "........kdddcccccccccddcK.......",
+  "........kdddcccccccccddcbKk.....",
+  "........kdddcccccccccdccbcbK....",
+  ".YYYYY..kdddcccccccccccccccbK...",
+  "........kdddccccccccccccccaaK...",
+  "........kdddcccccccccccccbaaK...",
+  "........kdddccccccccccbcbbaaK...",
+  "........KttsssssssssssssssssK...",
+  "........KtssssssssssssssssssK...",
+  "........KsssssssssssssssssssK...",
+  ".........KKKKKKKKKKKKKKKKKKK....",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+] as const;
+export const BOOT_ICON_SPRITE = [
   "................",
-  "...KKKKKKK......",
-  "...KCCCCCK......",
-  "...KCCCCCK......",
-  "...KhbbbbK......",
-  "ss.KhbbbbK......",
-  "...KhbbbbK......",
-  "...KhbbbbKK.....",
-  "ss.KhbbbbbbK....",
-  "...KhbbbbbbbbK..",
-  "...KhbbbbbbbbbbK",
-  "...KBBBBBBBBBBBK",
-  "...KKK..KKKKKKKK",
-  "................",
+  ".....kkkk.......",
+  "....kwwwwK......",
+  "....kwwwvK......",
+  "....kddbaK......",
+  "....kddbaK......",
+  "YY..kddbaK......",
+  "...keedbaKkk....",
+  "...kddcccddcKk..",
+  "YYYkddcccdccdbK.",
+  "...kddcccccccaK.",
+  "...kdcbbbbbbaaK.",
+  "...KssssssssssK.",
+  "....KKKKKKKKKK..",
   "................",
   "................",
 ] as const;
 
 export const BOOT_COLORS: Record<string, string> = {
-  K: PAL.ink,
-  b: PAL.cyan,
-  C: "#9be6ff", // cuff band round the top
-  h: "#c9f1ff", // highlight down the front of the shaft
-  B: "#2b7fae", // sole, in shadow
-  s: PAL.gold, // speed lines trailing off the heel
+  K: "#04121f", // outline on the shadow side
+  k: "#0c2f4a", // outline on the lit side
+  a: "#0f4466", // leather: deepest shade
+  b: "#1d6c9c", // leather: shadow
+  c: "#2fa3d6", // leather
+  d: "#73d3f5", // leather: light
+  e: "#cdf3ff", // leather: highlight
+  w: "#e8f6ff", // cuff
+  v: "#9fd0ea", // cuff in shadow
+  s: "#16243f", // sole
+  t: "#2c3d63", // sole, lit edge
+  Y: PAL.gold, // speed lines
 };
 
-export const HEART_SPRITE = [
-  ".RR..RR.",
-  "RhRRRRRR",
-  "RRRRRRRR",
-  "RRRRRRRR",
-  ".RRRRRR.",
-  "..RRRR..",
-  "...RR...",
-  "........",
+/** A heart dropped on the board, 32x32 like every other drop. */
+export const HEART_DROP_SPRITE = [
+  "................................",
+  "................................",
+  "................................",
+  "................................",
+  "......kkkkkkkk....kkkkkkkk......",
+  ".....kedededecK..keddddddcK.....",
+  "....keeedededcbKkeeeddddccbK....",
+  "...keeeeededdccdeeeeddddccbbK...",
+  "...kdeeeddddccdddeddddddcbbaK...",
+  "..keeeedWWdcccdddddddccccbbbbK..",
+  "..kdeeddWccccdddddccccccccbaaK..",
+  "..kdddddcccccccccccccccccbbaaK..",
+  "..kdddddcccccccccccccccccbaaaK..",
+  "..kddddccccccccccccccccccbbaaK..",
+  "..kddddccccccccccccccccccbaaaK..",
+  "..kddcdccccccccccccccccccbaaaK..",
+  "..kbccccccccccccccccccccbaaaaK..",
+  "...KdccccccccccccccccccbbaaaK...",
+  "...kbccccccccccccccccccbaaaaK...",
+  "....KcccccccccccccccccbaaaaK....",
+  "....kbbbcccccccccccccbbaaaaK....",
+  ".....KbbcccccccccccccbaaaaK.....",
+  "......KccccccccccccbbaaaaK......",
+  "......kbbbbbccccccbbaaaaaK......",
+  ".......KbbabbccccbaaaaaaK.......",
+  "........KaabbbcbbaaaaaaK........",
+  ".........KKbbbbbaaaaaKK.........",
+  "...........KbbaaaaaaK...........",
+  "............KaaaaaaK............",
+  ".............KKaaKK.............",
+  "...............KK...............",
+  "................................",
 ] as const;
 
-export const HEART_COLORS: Record<string, string> = { R: PAL.red, h: "#ff9aa8" };
-export const HEART_COLORS_DIM: Record<string, string> = { R: "#39293a", h: "#443349" };
+/**
+ * The HUD's heart, and the heart power-up's header icon. Hand-placed: at 16px
+ * the notch between the lobes does not survive being traced from the curve.
+ */
+export const HEART_SPRITE = [
+  "................",
+  "..kkkk....kkkk..",
+  ".kddddk..kcccck.",
+  "kdeWddckkccccbbK",
+  "kdWdddcccccccbbK",
+  "kdddcccccccccbbK",
+  "kddcccccccccbbaK",
+  "kccccccccccbbbaK",
+  ".kcccccccccbbaK.",
+  "..kccccccbbbaK..",
+  "...kccccbbbaK...",
+  "....kccbbbaK....",
+  ".....kcbbaK.....",
+  "......kbaK......",
+  ".......KK.......",
+  "................",
+] as const;
+
+export const HEART_COLORS: Record<string, string> = {
+  K: "#2a050c", // outline on the shadow side
+  k: "#5a0f1c", // outline on the lit side
+  a: "#7a1424", // deepest shade
+  b: "#b0223a", // shadow
+  c: PAL.red, // heart
+  d: "#ff7a8c", // light
+  e: "#ffc8d0", // highlight
+  W: "#ffffff", // glint
+};
+
+/** A spent life in the HUD: the same heart, sunk into the panel. */
+export const HEART_COLORS_DIM: Record<string, string> = {
+  K: "#120d18",
+  k: "#1f1726",
+  a: "#271d2e",
+  b: "#2e2336",
+  c: "#382a3f",
+  d: "#433349",
+  e: "#4c3b52",
+  W: "#4c3b52",
+};
 
 /**
  * Sound off: the usual mute symbol -- a speaker, its sound waves dimmed, and a
@@ -417,81 +912,92 @@ export const SOUND_OFF_COLORS: Record<string, string> = {
 };
 /**
  * A bomb slot that is in use -- its bomb is out on the board -- drawn as a
- * shadow of the bomb, in the same muted register as a spent heart. The cord
- * and flame go dark too: an unlit silhouette reads as "not ready yet".
+ * shadow of the bomb, in the same muted register as a spent heart. The cap
+ * and spark go dark too: an unlit silhouette reads as "not ready yet".
  */
 export const BOMB_COLORS_DIM: Record<string, string> = {
-  K: PAL.ink,
-  d: "#2a2a3e",
-  h: "#3c3c56",
-  c: "#4a4256",
+  K: "#0b0b14",
+  k: "#13131f",
+  a: "#1e1e2e",
+  b: "#242436",
+  c: "#2a2a3e",
+  d: "#33334a",
+  e: "#3c3c56",
+  W: "#3c3c56",
+  u: "#1e1a26",
+  n: "#2c2636",
+  o: "#3a3348",
+  p: "#463c58",
   f: "#35304a",
-  s: "#3e3550",
-  S: "#463c58",
+  g: "#2a2638",
+  S: "#3e3550",
+  Y: "#463c58",
+  X: "#4d4260",
+  R: "#3e3550",
+  z: "#191a2c",
 };
 
 // --- tile styling ----------------------------------------------------------
-// Classic 16-bit tiles are flat fills with a hard 1px ink outline and a chunky
-// bevel: light on the top/left, shadow on the bottom/right. Zero blur radius
-// keeps every edge on the pixel grid.
+// The tiles -- rock, crates and floor -- are 16x16 art stretched to whatever
+// size the grid makes a tile (46, 38 or 32px), with crispEdges keeping every
+// edge hard. They stay on the coarser 16x16 grid on purpose: a tile is rarely
+// a whole multiple of its art, and the coarser the grid, the less an uneven
+// stretch shows. They are shaded by the same rules as the sprites.
 
 // --- solid rock -------------------------------------------------------------
-// The unbreakable tiles, drawn the same way as the crates and for the same
-// reason: a flat fill with a 4px bevel is a bevel drawn for one tile size, and
-// it only ever said "block". Rock instead -- a mass split into facets by dark
-// seams, each facet lit along its top and left and shaded along its bottom and
-// right, with chips and pitting to break up the faces. The seams are what does
-// the work: an unbroken rectangle reads as masonry, a cracked one as stone.
+// The unbreakable tiles: a stone block with its corners knocked off, bevelled
+// so it is lit along its top and left and falls into shadow along its bottom
+// and right, with a grain of lighter and darker flecks, a crack (dark, with a
+// lit lip along its lower edge) and a few pits catching the light. Two blocks,
+// cracked differently, alternate so a run of wall does not repeat.
 
 export const WALL_SPRITES = [
   [
-    // Corners knocked off rather than square, a lit crown along the top, the
-    // shadow climbing diagonally out of the bottom-right, and pitting scattered
-    // over the face -- it is the pitting that does most of the work. A clean
-    // gradient reads as a pebble; a pocked one reads as stone.
-    ".KKKKKKKKKKKKKK.",
-    "KHHHHHHHHHHHHMDK",
-    "KHMMMMHHHHMMMMDK",
-    "KMMMMMMMMHMMMMLK",
-    "KMMDMMMMMMMMLMLK",
-    "KMMMMMMMMMDMLLLK",
-    "KHMMMMMMMDMLMLLK",
-    "KMMMMDMMDMLMLDLK",
-    "KMMMMMMMMLMLLLLK",
-    "KMMDKMMMLMLLLLLK", // a short fissure, not a seam clean through the tile
-    "KMMMMMMLMLLLDLLK",
-    "KMMMMMLMLLLLLLLK",
-    "KMMHMMLMLLDLLLLK",
-    "KMMLMLLLLLLLLLLK",
-    "KMLLLLLLLLLLLLDK",
-    ".KKKKKKKKKKKKKK.",
+    "...kkkkkkkkkk...",
+    "..keeeededddcK..",
+    ".kkeeededddcaKk.",
+    "keeeeeddeddbcdbK",
+    "kdeedacdcacccbaK",
+    "kdeedcdbacdccaaK",
+    "kdddccccadccbaaK",
+    "kddddccacdccbaaK",
+    "kdddccacdcbcaaaK",
+    "kddddccdccbabaaK",
+    "kddcaccccccbdaaK",
+    "kdcbcdbcccbaaaaK",
+    "kbabcbbbbbaaaaaK",
+    ".KKcbaaaaaaaaKK.",
+    "..kbaaaaaaaaaK..",
+    "...KKKKKKKKKK...",
   ],
   [
-    ".KKKKKKKKKKKKKK.",
-    "KHHHHHHHHHHHHMDK",
-    "KHMMMHHHHMMMMMDK",
-    "KMMMMMMMMMMMMMLK",
-    "KMDMMMMMDMMMLMLK",
-    "KMMMMMDMMMMMMLLK",
-    "KMMMDMMMMMMLMLLK",
-    "KMMMMMMMDMMDLLLK",
-    "KHMMDMMMMLMLLLLK",
-    "KMMMMMMMKMLLLDLK", // this one has cracked the other way
-    "KMMMMMMKMLLLLLLK",
-    "KMMDMMKMMLLMLLLK",
-    "KMMMMMMLMLLDLLLK",
-    "KMMMLMLLLLLLLLLK",
-    "KMLLLLLDLLLLLLLK",
-    ".KKKKKKKKKKKKKK.",
+    "...kkkkkkkkkk...",
+    "..keeeededddcK..",
+    ".kkeeededcdcaKk.",
+    "keeeeedddddacdbK",
+    "kdeeeecdccaccbaK",
+    "kdeedddccccdcaaK",
+    "kdddcaccccccbaaK",
+    "kddddcaaccccbaaK",
+    "kdddbccdacccbaaK",
+    "kdddeccccacdbaaK",
+    "kdccccdcccdbaaaK",
+    "kdcbacccccbaaaaK",
+    "kbaacdaabbaaadaK",
+    ".KKcaaaaaaaaaKK.",
+    "..kbaaaaaaaaaK..",
+    "...KKKKKKKKKK...",
   ],
 ] as const;
 
 export const WALL_COLORS: Record<string, string> = {
-  K: PAL.wallInk,
-  H: PAL.wallHi,
-  M: PAL.wallMid,
-  L: PAL.wallLo,
-  D: PAL.wallPit,
+  K: "#11152a", // outline on the shadow side
+  k: "#1c2240", // outline on the lit side
+  a: "#232b4d", // deepest shade: cracks and pits
+  b: "#323d6c", // shadow
+  c: "#4b5890", // stone
+  d: "#6c7bb3", // light
+  e: "#a1aedb", // highlight
 };
 
 const WALL_IMAGES = WALL_SPRITES.map((rows) => spriteDataUri(rows, WALL_COLORS));
@@ -510,69 +1016,61 @@ export function wallTileStyle(x: number, y: number): CSSProperties {
 }
 
 // --- breakable crates -------------------------------------------------------
-// Drawn as pixel art rather than as CSS gradients, like every other object in
-// the game. The gradients they replaced were pinned to fixed pixel sizes (a
-// seam every 9px, a bevel of 3), which only ever lined up on the 60px tile they
-// were drawn for; at the tile sizes a fixed 800x600 screen now asks for, the
-// seams fell wherever they liked and the crates read as a smear of brickwork.
-// This art is authored on the same 16x16 grid as the sprites and stretched to
-// whatever the tile is, so the boards, seams, nails and bracket ends land in
-// the same places at every grid size.
+// A wooden crate: a frame of boards lit along the top and left, horizontal
+// planks inside it each lit along its top edge with a dark seam beneath, a
+// diagonal brace across the lot, and an iron bracket with a nail at each
+// corner. Two builds, braced in opposite directions, alternate so a field of
+// crates reads as a stack of separate boxes rather than as wallpaper.
 
-/**
- * Two builds of the same crate, differing in how the boards are laid out. A
- * field of crates all with their seams in the same place reads as wallpaper;
- * alternating two keeps it looking like a stack of separate boxes.
- */
 export const CRATE_SPRITES = [
   [
     "KKKKKKKKKKKKKKKK",
-    "KSSHHHHHHHHHHSSK", // top rail, iron bracket wrapping each corner
-    "KSsMMsMMMMsMMsSK", // nails where the boards meet the rail
-    "KssLLLLLLLLLLssK",
-    "KKKKKKKKKKKKKKKK",
-    "KHMMLKHMMLKHMMLK", // three boards: lit edge, body, shaded edge
-    "KHMMLKHMLLKHMMLK", // grain
-    "KHMMLKHMMLKHMMLK",
-    "KHMLLKHMMLKHMMLK",
-    "KHMMLKHMMLKHMLLK",
-    "KHMMLKHMMLKHMMLK",
-    "KKKKKKKKKKKKKKKK",
-    // The bottom rail gets the body tone where the top rail gets its lit face,
-    // so the crate reads as lit from above rather than as a flat symmetrical
-    // pattern -- the one thing the old gradient tile never had.
-    "KSSMMMMMMMMMMSSK",
-    "KSsMMsMMMMsMMsSK",
-    "KssLLLLLLLLLLssK",
+    "KSSsHHHHHHHHSSsK",
+    "KStshhhhhhhhStsK",
+    "KsstDDDDDDDHsstK",
+    "KHhDDDDDDDHhLMLK",
+    "KHhhhhhhhHhLhMLK",
+    "KHhMMMMMHhLMMMLK",
+    "KHhDDDDHhLDDDMLK",
+    "KHhhhhHhLhhhhMLK",
+    "KHhMMHhLMMMMMMLK",
+    "KHhDHhLDDDDDDMLK",
+    "KHhHhLhhhhhhhMLK",
+    "KSSsLMMMMMMMSSsK",
+    "KStsMMMMMMMMStsK",
+    "KsstLLLLLLLLsstK",
     "KKKKKKKKKKKKKKKK",
   ],
   [
     "KKKKKKKKKKKKKKKK",
-    "KSSHHHHHHHHHHSSK",
-    "KSsMsMMMMMsMMsSK",
-    "KssLLLLLLLLLLssK",
-    "KKKKKKKKKKKKKKKK",
-    "KHMLKHMMMLKHMMLK", // boards of uneven width, seams off the first build's
-    "KHMLKHMMMLKHMLLK",
-    "KHLLKHMMMLKHMMLK",
-    "KHMLKHMMLLKHMMLK",
-    "KHMLKHMMMLKHMMLK",
-    "KHMLKHLMMLKHMMLK",
-    "KKKKKKKKKKKKKKKK",
-    "KSSMMMMMMMMMMSSK",
-    "KSsMsMMMMMsMMsSK",
-    "KssLLLLLLLLLLssK",
+    "KSSsHHHHHHHHSSsK",
+    "KStshhhhhhhhStsK",
+    "KsstHDDDDDDDsstK",
+    "KHhLhHMMMMMMMMLK",
+    "KHhDLhHDDDDDDMLK",
+    "KHhhhLhHhhhhhMLK",
+    "KHhMMMLhHMMMMMLK",
+    "KHhDDDDLhHDDDMLK",
+    "KHhhhhhhLhHhhMLK",
+    "KHhMMMMMMLhHMMLK",
+    "KHhDDDDDDDLhHMLK",
+    "KSSshhhhhhhLSSsK",
+    "KStsMMMMMMMMStsK",
+    "KsstLLLLLLLLsstK",
     "KKKKKKKKKKKKKKKK",
   ],
 ] as const;
 
 export const CRATE_COLORS: Record<string, string> = {
-  K: PAL.brickInk,
-  H: PAL.brickHi,
-  M: PAL.brickMid,
-  L: PAL.brickLo,
-  S: "#a89f8d", // iron bracket, lit face
-  s: "#5d554a", // iron bracket in shadow, and the nail heads
+  K: PAL.brickInk, // outline
+  H: PAL.brickHi, // wood: highlight
+  h: "#d9843d", // wood: light
+  M: PAL.brickMid, // wood
+  L: PAL.brickLo, // wood: shadow
+  D: "#552a0c", // wood: deepest shade, the seams
+  S: "#d6cfbf", // iron: lit
+  s: "#8a8173", // iron
+  t: "#4f483e", // iron: shadow, and the nail heads
 };
 
 /**
@@ -643,9 +1141,91 @@ export function brickTileStyle(x: number, y: number): CSSProperties {
   };
 }
 
+// --- floor -------------------------------------------------------------------
+// Stone slabs rather than flat squares: each tile is lit along its top and
+// left edge, sinks into a dark seam along its bottom and right (the seam is
+// what draws the grid now), and dithers darker into its bottom-right corner,
+// with a few chips and cracks so a run of floor does not read as wallpaper.
+// Kept low in contrast on purpose -- the floor is what everything else is
+// read against. 16x16 like the rock and the crates, and stretched the same way.
+
+export const FLOOR_SPRITES = [
+  [
+    "EEEEEEEEEEEEEEEG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbddbbbbbbbbbG",
+    "EbbbbsbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbsbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbdG",
+    "EbbdbbbbbbbbbdbG",
+    "EbbbbbbbbsbbdbdG",
+    "EbbbbbbbbbbdbddG",
+    "EbbbbbbbbbdbdddG",
+    "GGGGGGGGGGGGGGGG",
+  ],
+  [
+    "EEEEEEEEEEEEEEEG",
+    "EbbbbbbbbdbbbbbG",
+    "EbbbbbbbbdbbbbbG",
+    "EbbbbbbbbbdbbbbG",
+    "EbbbbbbbbbdbbbbG",
+    "EbbbbbbbbbbdbbbG",
+    "EbbbbbbbbbbsbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbsbbbbbbbbbbG",
+    "EbbbbdbbbbbbbbdG",
+    "EbbbbbbbbbbbsdbG",
+    "EbbbbbbbbbbbdbdG",
+    "EbbbbbbbbbbdbddG",
+    "EbbbbbbbbbdbdddG",
+    "GGGGGGGGGGGGGGGG",
+  ],
+  [
+    "EEEEEEEEEEEEEEEG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbsbbbbbbbbbdbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbssbbbbbbbG",
+    "EbbbbsdddbbbbbbG",
+    "EbbbbbddbbbbbbbG",
+    "EbbbbbbbbbbbbbbG",
+    "EbbbbbbbbbbbbbdG",
+    "EbbbbbbbbbbbbdbG",
+    "EbbbbbbbbbbsdbdG",
+    "EbbbbbbbbbbdbddG",
+    "EbbbbbbbbbdbdddG",
+    "GGGGGGGGGGGGGGGG",
+  ],
+] as const;
+
+/** Two tones, alternating like a checkerboard, so the grid still reads at a glance. */
+export const FLOOR_COLORS: readonly Record<string, string>[] = [
+  { G: "#17172a", E: "#44446c", b: "#2e2e4a", d: "#24243e", s: "#3b3b5c" },
+  { G: "#141425", E: "#3c3c61", b: "#292942", d: "#1f1f38", s: "#343454" },
+];
+
+const FLOOR_IMAGES = FLOOR_COLORS.map((palette) =>
+  FLOOR_SPRITES.map((rows) => spriteDataUri(rows, palette))
+);
+
+/** The slab on a given tile: tone by checkerboard, layout scattered so it does not run in diagonals. */
+export function floorImage(x: number, y: number): string {
+  const tone = FLOOR_IMAGES[(((x + y) % 2) + 2) % 2];
+  const n = tone.length;
+  return tone[(((x * 7 + y * 11 + ((x * y) % 5)) % n) + n) % n];
+}
+
 export function floorTileStyle(x: number, y: number): CSSProperties {
   return {
-    background: (x + y) % 2 === 0 ? PAL.floorA : PAL.floorB,
-    boxShadow: `inset 0 0 0 1px ${PAL.floorInk}`,
+    backgroundImage: floorImage(x, y),
+    backgroundSize: "100% 100%",
   };
 }
