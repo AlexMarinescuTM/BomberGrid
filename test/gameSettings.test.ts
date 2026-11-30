@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   COLS,
+  MAX_LIVES,
   ROWS,
 } from "../src/bomberman.types";
 import {
@@ -75,8 +76,25 @@ describe("DIFFICULTIES", () => {
     }
     expect(DIFFICULTIES.normal.enemyMoveMs).toBeLessThan(DIFFICULTIES.easy.enemyMoveMs);
     expect(DIFFICULTIES.normal.enemyMoveMs).toBeGreaterThan(DIFFICULTIES.hard.enemyMoveMs);
-    expect(DIFFICULTIES.normal.lives).toBeLessThan(DIFFICULTIES.easy.lives);
-    expect(DIFFICULTIES.normal.lives).toBeGreaterThan(DIFFICULTIES.hard.lives);
+  });
+
+  // The owner's call: easy and normal both start with a full row of hearts,
+  // hard a heart down. So lives is the one axis where normal does not sit
+  // strictly between the other two.
+  it("easy and normal start with 3 lives, hard with 2", () => {
+    expect(DIFFICULTIES.easy.lives).toBe(3);
+    expect(DIFFICULTIES.normal.lives).toBe(3);
+    expect(DIFFICULTIES.hard.lives).toBe(2);
+  });
+
+  // Easy used to start with 4 against a HUD that draws MAX_LIVES (3) hearts,
+  // so its fourth life was never shown and hearts could not drop until it
+  // was gone.
+  it("no difficulty starts with more lives than the HUD can show", () => {
+    for (const id of DIFFICULTY_IDS) {
+      expect(DIFFICULTIES[id].lives).toBeGreaterThanOrEqual(1);
+      expect(DIFFICULTIES[id].lives).toBeLessThanOrEqual(MAX_LIVES);
+    }
   });
 
   it("chase chance always stays a valid probability", () => {
