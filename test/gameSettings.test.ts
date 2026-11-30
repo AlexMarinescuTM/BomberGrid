@@ -67,6 +67,16 @@ describe("how often each difficulty drops the shield", () => {
     expect(DIFFICULTIES.normal.shieldDropFactor).toBe(0.7);
     expect(DIFFICULTIES.hard.shieldDropFactor).toBe(1);
   });
+
+  // The odds behind the factor only hold between 0 and 1: above 1 the roaming
+  // power-up's share of shields passes 100% (at 1.5) and the others' goes
+  // negative. So it can make shields rarer, never more common.
+  it("every difficulty keeps it between 0 and 1", () => {
+    for (const id of DIFFICULTY_IDS) {
+      expect(DIFFICULTIES[id].shieldDropFactor).toBeGreaterThan(0);
+      expect(DIFFICULTIES[id].shieldDropFactor).toBeLessThanOrEqual(1);
+    }
+  });
 });
 
 describe("DIFFICULTIES", () => {

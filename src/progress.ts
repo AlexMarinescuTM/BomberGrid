@@ -9,7 +9,9 @@ import type { DifficultyId } from "./gameSettings";
 // on that difficulty.
 //
 // Saved in this browser's localStorage, so it is still there next visit. It
-// is the only thing the game saves; the menu settings are not.
+// is the only thing the game saves; the menu settings are not. Several tabs
+// share the one save, so a tab applies each new clear to the save as it
+// stands now, never to its own possibly stale copy (see App.tsx).
 // ---------------------------------------------------------------------------
 
 /** Stages cleared on each difficulty, at best: 0 to STAGES_PER_DIFFICULTY. */
@@ -29,6 +31,9 @@ export function recordStageCleared(progress: Progress, difficulty: DifficultyId,
   const best = Math.min(STAGES_PER_DIFFICULTY, Math.max(progress[difficulty], stage));
   return best === progress[difficulty] ? progress : { ...progress, [difficulty]: best };
 }
+
+/** Whether two progress records say the same thing, difficulty by difficulty. */
+export const isSameProgress = (a: Progress, b: Progress) => DIFFICULTY_IDS.every((id) => a[id] === b[id]);
 
 /** Whether every stage of `difficulty` has been cleared: the game finished on it. */
 export const isDifficultyComplete = (progress: Progress, difficulty: DifficultyId) =>

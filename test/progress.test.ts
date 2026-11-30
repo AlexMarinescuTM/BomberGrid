@@ -4,6 +4,7 @@ import {
   NO_PROGRESS,
   PROGRESS_STORAGE_KEY,
   isDifficultyComplete,
+  isSameProgress,
   loadProgress,
   recordStageCleared,
   saveProgress,
@@ -31,6 +32,13 @@ describe("recordStageCleared", () => {
 
   it("never counts past the last stage", () => {
     expect(recordStageCleared(NO_PROGRESS, "hard", STAGES_PER_DIFFICULTY + 5).hard).toBe(STAGES_PER_DIFFICULTY);
+  });
+});
+
+describe("isSameProgress", () => {
+  it("compares difficulty by difficulty, not by object", () => {
+    expect(isSameProgress({ easy: 1, normal: 2, hard: 0 }, { easy: 1, normal: 2, hard: 0 })).toBe(true);
+    expect(isSameProgress({ easy: 1, normal: 2, hard: 0 }, { easy: 1, normal: 2, hard: 1 })).toBe(false);
   });
 });
 

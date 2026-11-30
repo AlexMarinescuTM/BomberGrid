@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import type { CSSProperties, ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties, ReactNode, Ref } from "react";
 import "@fontsource/press-start-2p";
 import {
   DIFFICULTIES,
@@ -76,11 +76,24 @@ const CONTROLS: readonly { action: string; keys: string }[] = [
  * for the main buttons under the same title until BACK is pressed. All three
  * share this frame: a heading, their rows, and BACK.
  */
-function SubScreen({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
-  // Escape backs out too, the way it backs out of everything in the game
+function SubScreen({
+  title,
+  onBack,
+  backRef,
+  children,
+}: {
+  title: string;
+  onBack: () => void;
+  /** The BACK button, for a screen that needs to move keyboard focus onto it. */
+  backRef?: Ref<HTMLButtonElement>;
+  children: ReactNode;
+}) {
+  // Escape backs out too, the way it backs out of everything in the game.
+  // Only a fresh press counts: held down, the key's auto-repeat would back out
+  // a second time -- out of the reset question and then off the screen.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.repeat) return;
       e.preventDefault();
       onBack();
     };
@@ -103,7 +116,7 @@ function SubScreen({ title, onBack, children }: { title: string; onBack: () => v
         {title}
       </h2>
       {children}
-      <button onClick={withClick(onBack)} style={primaryButtonStyle()}>
+      <button ref={backRef} onClick={withClick(onBack)} style={primaryButtonStyle()}>
         BACK
       </button>
     </>
@@ -163,11 +176,40 @@ function ProgressPanel({
   onBack: () => void;
 }) {
   const [confirmingReset, setConfirmingReset] = useState(false);
-  const cancelReset = useCallback(() => setConfirmingReset(false), []);
   const nothingToReset = DIFFICULTY_IDS.every((id) => progress[id] === 0);
 
+  // Keyboard focus. The button that was just pressed disappears each time the
+  // question opens or closes, which would drop focus back to the page; so it
+  // is moved on after the render: to NO when the question opens (the safe
+  // answer), back to RESET PROGRESS if it is cancelled, and to BACK once
+  // confirmed, since RESET PROGRESS is disabled with nothing left to reset.
+  const noRef = useRef<HTMLButtonElement>(null);
+  const resetRef = useRef<HTMLButtonElement>(null);
+  const backRef = useRef<HTMLButtonElement>(null);
+  const focusNext = useRef<"no" | "reset" | "back" | null>(null);
+  useEffect(() => {
+    const next = focusNext.current;
+    if (!next) return;
+    focusNext.current = null;
+    (next === "no" ? noRef : next === "reset" ? resetRef : backRef).current?.focus();
+  });
+
+  const askToReset = () => {
+    focusNext.current = "no";
+    setConfirmingReset(true);
+  };
+  const cancelReset = useCallback(() => {
+    focusNext.current = "reset";
+    setConfirmingReset(false);
+  }, []);
+  const confirmReset = () => {
+    onResetProgress();
+    focusNext.current = "back";
+    setConfirmingReset(false);
+  };
+
   return (
-    <SubScreen title="PROGRESS" onBack={confirmingReset ? cancelReset : onBack}>
+    <SubScreen title="PROGRESS" onBack={confirmingReset ? cancelReset : onBack} backRef={backRef}>
       {DIFFICULTY_IDS.map((id) => (
         <MenuRow key={id}>
           <span style={rowLabelStyle}>{DIFFICULTIES[id].label}</span>
@@ -189,24 +231,39 @@ function ProgressPanel({
           <span style={{ fontSize: 10, color: PAL.red, textAlign: "center", letterSpacing: 1 }}>
             RESET ALL PROGRESS?
           </span>
+          {/* These handlers move focus through a ref, so the click sound is
+              played inside them rather than by wrapping them in withClick()
+              while rendering, which the React Compiler lint can't tell apart
+              from touching the ref mid-render. */}
           <div style={{ display: "flex", gap: 12 }}>
             <button
-              onClick={withClick(() => {
-                onResetProgress();
-                setConfirmingReset(false);
-              })}
+              onClick={() => {
+                playClick();
+                confirmReset();
+              }}
               style={panelButtonStyle(PAL.red)}
             >
               YES
             </button>
-            <button onClick={withClick(cancelReset)} style={panelButtonStyle(PAL.ui)}>
+            <button
+              ref={noRef}
+              onClick={() => {
+                playClick();
+                cancelReset();
+              }}
+              style={panelButtonStyle(PAL.ui)}
+            >
               NO
             </button>
           </div>
         </div>
       ) : (
         <button
-          onClick={withClick(() => setConfirmingReset(true))}
+          ref={resetRef}
+          onClick={() => {
+            playClick();
+            askToReset();
+          }}
           disabled={nothingToReset}
           style={{
             ...panelButtonStyle(PAL.red),
@@ -346,14 +403,19 @@ function cycle<T extends string>(ids: readonly T[], current: T, dir: -1 | 1): T 
 }
 
 /**
- * Wraps a button's own handler with the audio bookkeeping every menu button
- * needs: unlock (a click is a real user gesture, and any button here might be
- * the first one a player ever presses), and the click itself.
+ * The audio bookkeeping every menu button needs: unlock (a click is a real
+ * user gesture, and any button here might be the first one a player ever
+ * presses), and the click itself.
  */
+function playClick() {
+  unlockAudio();
+  playSfx("click");
+}
+
+/** Wraps a button's own handler with playClick(). */
 function withClick(fn: () => void): () => void {
   return () => {
-    unlockAudio();
-    playSfx("click");
+    playClick();
     fn();
   };
 }

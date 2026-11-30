@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Bomberman from "./bomberman";
 import Menu from "./Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "./gameSettings";
@@ -11,7 +11,14 @@ import {
 } from "./layout";
 import GameShell from "./GameShell";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
-import { NO_PROGRESS, loadProgress, recordStageCleared, saveProgress } from "./progress";
+import {
+  NO_PROGRESS,
+  PROGRESS_STORAGE_KEY,
+  isSameProgress,
+  loadProgress,
+  recordStageCleared,
+  saveProgress,
+} from "./progress";
 import type { Progress } from "./progress";
 
 type Screen = "menu" | "playing" | "exited";
@@ -104,13 +111,37 @@ function App() {
   // the player's best on each difficulty, read once from this browser's save
   const [progress, setProgress] = useState<Progress>(() => loadProgress());
 
-  /** A stage of the current difficulty was cleared: remember it, and save it if it's a new best. */
-  const recordStageClear = (stage: number) => {
-    const next = recordStageCleared(progress, settings.difficulty, stage);
-    if (next === progress) return;
-    setProgress(next);
-    saveProgress(next);
-  };
+  /**
+   * A stage of the current difficulty was cleared: remember it, and save it if
+   * it's a new best. Applied to the save as it stands now rather than to this
+   * tab's copy: another tab may have saved progress, or reset it, since this
+   * one loaded, and writing this tab's stale copy back would undo that.
+   *
+   * The game re-reports a cleared stage whenever this function changes, so it
+   * is kept stable for the round (it only changes with the difficulty), and it
+   * leaves state untouched when nothing changed. Either one alone stops a
+   * report -> re-render -> report loop; both keep it from ever coming back.
+   */
+  const recordStageClear = useCallback(
+    (stage: number) => {
+      const saved = loadProgress();
+      const next = recordStageCleared(saved, settings.difficulty, stage);
+      if (next !== saved) saveProgress(next);
+      setProgress((current) => (isSameProgress(current, next) ? current : next));
+    },
+    [settings.difficulty]
+  );
+
+  // Another tab saving or resetting progress: show it here too. (A null key
+  // is the whole of storage being cleared.)
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== null && e.key !== PROGRESS_STORAGE_KEY) return;
+      setProgress(loadProgress());
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
 
   /** The menu's RESET PROGRESS, once confirmed: back to nothing cleared, and saved that way. */
   const resetProgress = () => {
