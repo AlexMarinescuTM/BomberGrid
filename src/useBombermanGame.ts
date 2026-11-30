@@ -231,10 +231,15 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     [stepPlayer, stopRepeat]
   );
 
+  // The next step is counted from when this one was *due*, not from the frame
+  // that noticed it. Counting from the frame added up to a frame of slack to
+  // every step, so walking speed depended on the monitor: about 133ms a step
+  // at 60Hz and 125ms at 144Hz instead of PLAYER_MOVE_MS. nextStepDue is the
+  // same rule the enemies walk by, backlog guard included.
   useFrame((now) => {
     const dir = repeatDirRef.current;
     if (!dir || now < repeatDueRef.current) return;
-    repeatDueRef.current = now + PLAYER_MOVE_MS;
+    repeatDueRef.current = nextStepDue(repeatDueRef.current, now, PLAYER_MOVE_MS);
     stepPlayer(dir);
   }, status === "playing" && !paused);
 
