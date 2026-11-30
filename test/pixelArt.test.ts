@@ -49,6 +49,9 @@ import {
   STAR_COLORS,
   STAR_ICON_SPRITE,
   STAR_SPRITE,
+  TROPHY_COLORS,
+  TROPHY_COLORS_LOCKED,
+  TROPHY_ICON_SPRITE,
 } from "../src/pixelArt";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
 
@@ -88,6 +91,9 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
   // a spent life in the HUD is the same heart in the dim palette
   ["HEART(dim)", HEART_SPRITE, HEART_COLORS_DIM],
   ["SOUND_OFF", SOUND_OFF_SPRITE, SOUND_OFF_COLORS],
+  ["TROPHY_ICON", TROPHY_ICON_SPRITE, TROPHY_COLORS],
+  // a locked achievement is the same cup in the greyed palette
+  ["TROPHY_ICON(locked)", TROPHY_ICON_SPRITE, TROPHY_COLORS_LOCKED],
   ...CRATE_SPRITES.map(
     (rows, i): [string, readonly string[], Record<string, string>] => [
       `CRATE[${i}]`,
@@ -160,6 +166,7 @@ describe.each([
   ["BLAST_ICON", BLAST_ICON_SPRITE],
   ["BOOT_ICON", BOOT_ICON_SPRITE],
   ["HEART", HEART_SPRITE],
+  ["TROPHY_ICON", TROPHY_ICON_SPRITE],
 ] as const)("%s (icon)", (_name, rows) => {
   it("is 16x16", () => {
     expect(isSquare(rows, 16)).toBe(true);

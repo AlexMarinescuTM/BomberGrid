@@ -20,6 +20,16 @@ import {
   saveProgress,
 } from "./progress";
 import type { Progress } from "./progress";
+import {
+  ACHIEVEMENTS_STORAGE_KEY,
+  applyAchievementEvent,
+  loadAchievements,
+  newlyUnlocked,
+  saveAchievements,
+  unlockEarned,
+} from "./achievements";
+import type { AchievementEvent, AchievementId, AchievementSave } from "./achievements";
+import AchievementToast from "./AchievementToast";
 
 type Screen = "menu" | "playing" | "exited";
 
@@ -122,22 +132,60 @@ function App() {
    * leaves state untouched when nothing changed. Either one alone stops a
    * report -> re-render -> report loop; both keep it from ever coming back.
    */
+  // The achievements, read once from this browser's save. Any that the saved
+  // progress already earns -- a difficulty finished before achievements
+  // existed -- are unlocked straight away, quietly: the pop-up is for
+  // something just done, not for something done on an earlier visit.
+  const [achievements, setAchievements] = useState<AchievementSave>(() =>
+    unlockEarned(loadAchievements(), loadProgress())
+  );
+  useEffect(() => {
+    // saved here rather than in the initialiser above, which must stay pure
+    const saved = loadAchievements();
+    const next = unlockEarned(saved, loadProgress());
+    if (next !== saved) saveAchievements(next);
+  }, []);
+
+  // Achievements just unlocked, waiting their turn for the pop-up. One shows
+  // at a time; the next takes its place when it finishes.
+  const [toasts, setToasts] = useState<readonly AchievementId[]>([]);
+  // stable, or every render of this component would restart the pop-up's timer
+  const dismissToast = useCallback(() => setToasts((queue) => queue.slice(1)), []);
+
+  /**
+   * Something the achievements care about just happened in the game. Like the
+   * progress, it is applied to the save as it stands now, not to this tab's
+   * copy, so another tab's kills and unlocks are never written over. Anything
+   * it unlocks gets a pop-up. Stable for the whole session.
+   */
+  const recordAchievementEvent = useCallback((event: AchievementEvent) => {
+    const saved = loadAchievements();
+    const next = applyAchievementEvent(saved, loadProgress(), event);
+    saveAchievements(next);
+    setAchievements(next);
+    const unlocked = newlyUnlocked(saved, next);
+    if (unlocked.length > 0) setToasts((queue) => [...queue, ...unlocked]);
+  }, []);
+
   const recordStageClear = useCallback(
     (stage: number) => {
       const saved = loadProgress();
       const next = recordStageCleared(saved, settings.difficulty, stage);
       if (next !== saved) saveProgress(next);
       setProgress((current) => (isSameProgress(current, next) ? current : next));
+      // finishing a difficulty unlocks its achievement; this is idempotent, so
+      // the game reporting the same clear again unlocks nothing twice
+      recordAchievementEvent({ type: "stageCleared" });
     },
-    [settings.difficulty]
+    [settings.difficulty, recordAchievementEvent]
   );
 
-  // Another tab saving or resetting progress: show it here too. (A null key
-  // is the whole of storage being cleared.)
+  // Another tab saving or resetting progress, or unlocking achievements: show
+  // it here too. (A null key is the whole of storage being cleared.)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== null && e.key !== PROGRESS_STORAGE_KEY) return;
-      setProgress(loadProgress());
+      if (e.key === null || e.key === PROGRESS_STORAGE_KEY) setProgress(loadProgress());
+      if (e.key === null || e.key === ACHIEVEMENTS_STORAGE_KEY) setAchievements(loadAchievements());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -161,12 +209,14 @@ function App() {
           audioSettings={audioSettings}
           onChangeAudioSettings={setAudioSettings}
           onStageCleared={recordStageClear}
+          onAchievementEvent={recordAchievementEvent}
         />
       ) : screen === "exited" ? (
         <ExitScreen onBackToMenu={() => setScreen("menu")} />
       ) : (
         <Menu
           progress={progress}
+          achievements={achievements}
           onResetProgress={resetProgress}
           settings={settings}
           onChangeSettings={setSettings}
@@ -176,6 +226,8 @@ function App() {
           onExit={() => setScreen("exited")}
         />
       )}
+      {/* over whichever screen is up, so leaving for the menu doesn't cut it short */}
+      {toasts.length > 0 && <AchievementToast key={toasts[0]} id={toasts[0]} onDone={dismissToast} />}
     </GameShell>
   );
 }

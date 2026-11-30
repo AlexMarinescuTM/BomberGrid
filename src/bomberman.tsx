@@ -70,6 +70,8 @@ import {
   wallTileStyle,
 } from "./pixelArt";
 import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
+import type { AchievementEvent } from "./achievements";
+import { useAchievementTracker } from "./useAchievementTracker";
 
 // Everything standing on the board is 32x32 art, drawn at a whole multiple of
 // that so every pixel lands on a whole screen pixel, and centred in the tile by
@@ -284,6 +286,7 @@ export default function Bomberman({
   audioSettings,
   onChangeAudioSettings,
   onStageCleared,
+  onAchievementEvent,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
@@ -292,6 +295,8 @@ export default function Bomberman({
   onChangeAudioSettings: (next: AudioSettings) => void;
   /** Told the stage number each time one is cleared, for the menu's progress. */
   onStageCleared?: (stage: number) => void;
+  /** Told about kills and power-up feats, for the achievements (see useAchievementTracker). */
+  onAchievementEvent?: (event: AchievementEvent) => void;
 }) {
   const {
     grid,
@@ -329,6 +334,9 @@ export default function Bomberman({
   useEffect(() => {
     if (status === "won") onStageCleared?.(stage);
   }, [status, stage, onStageCleared]);
+
+  // kills and power-up feats, for the achievements
+  useAchievementTracker({ enemies, activePowerUps, roundKey }, onAchievementEvent);
 
   // The grid's own shape drives layout rather than the fixed COLS/ROWS
   // constants, since the menu's grid-size choice can make it any size.

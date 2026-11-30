@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Menu from "../src/Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
 import { NO_PROGRESS } from "../src/progress";
+import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, NO_ACHIEVEMENTS } from "../src/achievements";
+import { TROPHY_COLORS, TROPHY_COLORS_LOCKED } from "../src/pixelArt";
 
 // The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
 // which jsdom doesn't have -- and this file isn't testing that machinery
@@ -24,6 +26,7 @@ afterEach(() => {
 function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) {
   const props = {
     progress: NO_PROGRESS,
+    achievements: NO_ACHIEVEMENTS,
     onResetProgress: vi.fn(),
     settings: DEFAULT_SETTINGS,
     onChangeSettings: vi.fn(),
@@ -40,10 +43,10 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) 
 const openOptions = () => fireEvent.click(screen.getByText("OPTIONS"));
 
 describe("the main menu", () => {
-  it("is PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT, in that order", () => {
+  it("is PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS and EXIT, in that order", () => {
     renderMenu();
     const labels = screen.getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["PLAY", "PROGRESS", "OPTIONS", "CONTROLS", "EXIT"]);
+    expect(labels).toEqual(["PLAY", "PROGRESS", "ACHIEVEMENTS", "OPTIONS", "CONTROLS", "EXIT"]);
   });
 
   it("no longer carries the settings: they are under OPTIONS", () => {
@@ -402,6 +405,147 @@ describe("controls", () => {
     fireEvent.click(screen.getByText("CONTROLS"));
     fireEvent.click(screen.getByText("BACK"));
     expect(onChangeSettings).not.toHaveBeenCalled();
+    expect(onPlay).not.toHaveBeenCalled();
+    expect(onExit).not.toHaveBeenCalled();
+  });
+});
+
+describe("ACHIEVEMENTS", () => {
+  /** Two unlocked, seven kills toward the first kill goal, two difficulties part-played. */
+  const SOME = { unlocked: ["clearEasy", "kills10"] as const, kills: 7, killedKinds: ["slime"] as const };
+  const openAchievements = (overrides: Partial<React.ComponentProps<typeof Menu>> = {}) => {
+    const props = renderMenu({
+      achievements: { unlocked: [...SOME.unlocked], kills: SOME.kills, killedKinds: [...SOME.killedKinds] },
+      progress: { easy: 3, normal: 1, hard: 0 },
+      ...overrides,
+    });
+    fireEvent.click(screen.getByText("ACHIEVEMENTS"));
+    return props;
+  };
+  const tile = (id: keyof typeof ACHIEVEMENT_BY_ID) =>
+    screen.getByRole("listitem", { name: new RegExp(`^${ACHIEVEMENT_BY_ID[id].name},`) });
+  /** The colours a tile's trophy is drawn in. */
+  const trophyFills = (el: HTMLElement) => new Set([...el.querySelectorAll("rect")].map((r) => r.getAttribute("fill")));
+
+  it("lists every achievement, in order, in place of the main buttons", () => {
+    openAchievements();
+    const names = screen.getAllByRole("listitem").map((li) => li.getAttribute("aria-label")!.split(",")[0]);
+    expect(names).toEqual(ACHIEVEMENTS.map((a) => a.name));
+    expect(screen.queryByText("PLAY")).toBeNull();
+    expect(screen.getByRole("heading", { name: "ACHIEVEMENTS" })).not.toBeNull();
+  });
+
+  it("shows both the locked and the unlocked ones, and how many are unlocked", () => {
+    openAchievements();
+    expect(tile("clearEasy").getAttribute("aria-label")).toBe("GRID ROOKIE, unlocked");
+    expect(tile("kills10").getAttribute("aria-label")).toBe("PEST CONTROL, unlocked");
+    expect(tile("clearNormal").getAttribute("aria-label")).toBe("GRID RUNNER, locked");
+    expect(screen.getAllByRole("listitem", { name: /, locked$/ })).toHaveLength(ACHIEVEMENTS.length - 2);
+    expect(screen.getByText(`2/${ACHIEVEMENTS.length} UNLOCKED`)).not.toBeNull();
+  });
+
+  it("draws an unlocked trophy in gold and a locked one greyed out", () => {
+    openAchievements();
+    expect(trophyFills(tile("clearEasy")).has(TROPHY_COLORS.c)).toBe(true);
+    expect(trophyFills(tile("clearEasy")).has(TROPHY_COLORS_LOCKED.c)).toBe(false);
+    expect(trophyFills(tile("clearHard")).has(TROPHY_COLORS_LOCKED.c)).toBe(true);
+    expect(trophyFills(tile("clearHard")).has(TROPHY_COLORS.c)).toBe(false);
+  });
+
+  it("with nothing saved, every one is locked", () => {
+    openAchievements({ achievements: NO_ACHIEVEMENTS, progress: NO_PROGRESS });
+    expect(screen.getAllByRole("listitem", { name: /, locked$/ })).toHaveLength(ACHIEVEMENTS.length);
+    expect(screen.getByText(`0/${ACHIEVEMENTS.length} UNLOCKED`)).not.toBeNull();
+  });
+
+  describe("hovering over one", () => {
+    it("says what it takes to unlock it, and hides again when the mouse leaves", () => {
+      openAchievements();
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      fireEvent.mouseEnter(tile("clearHard"));
+      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.clearHard.how);
+      fireEvent.mouseLeave(tile("clearHard"));
+      expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("works the same on a locked one and an unlocked one", () => {
+      openAchievements();
+      fireEvent.mouseEnter(tile("clearEasy"));
+      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.clearEasy.how);
+      expect(screen.getByRole("tooltip").textContent).toContain("UNLOCKED");
+    });
+
+    it("shows how far along a counted one is", () => {
+      openAchievements();
+      fireEvent.mouseEnter(tile("kills25"));
+      expect(screen.getByRole("tooltip").textContent).toContain("7/25");
+      fireEvent.mouseEnter(tile("clearNormal"));
+      expect(screen.getByRole("tooltip").textContent).toContain("1/3");
+      fireEvent.mouseEnter(tile("everyEnemyKind"));
+      expect(screen.getByRole("tooltip").textContent).toContain("1/3");
+      fireEvent.mouseEnter(tile("everyAchievement"));
+      expect(screen.getByRole("tooltip").textContent).toContain(`2/${ACHIEVEMENTS.length - 1}`);
+    });
+
+    it("says LOCKED on one that is done in one go, with nothing to count", () => {
+      openAchievements();
+      fireEvent.mouseEnter(tile("everyPowerUpCollected"));
+      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.everyPowerUpCollected.how);
+      expect(screen.getByRole("tooltip").textContent).toContain("LOCKED");
+    });
+
+    it("opens downwards on the top row, so it doesn't cover the heading, and upwards below that", () => {
+      openAchievements();
+      fireEvent.mouseEnter(tile("clearEasy")); // top row
+      expect(screen.getByRole("tooltip").style.top).not.toBe("");
+      expect(screen.getByRole("tooltip").style.bottom).toBe("");
+      fireEvent.mouseEnter(tile("kills10")); // second row
+      expect(screen.getByRole("tooltip").style.bottom).not.toBe("");
+      expect(screen.getByRole("tooltip").style.top).toBe("");
+    });
+
+    it("shows one at a time: moving to another swaps it", () => {
+      openAchievements();
+      fireEvent.mouseEnter(tile("clearEasy"));
+      fireEvent.mouseLeave(tile("clearEasy"));
+      fireEvent.mouseEnter(tile("kills50"));
+      expect(screen.getAllByRole("tooltip")).toHaveLength(1);
+      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.kills50.how);
+    });
+  });
+
+  it("reaching one with the keyboard shows the same text, linked to it for screen readers", () => {
+    openAchievements();
+    const t = tile("kills100");
+    expect(t.tabIndex).toBe(0);
+    fireEvent.focus(t);
+    const tip = screen.getByRole("tooltip");
+    expect(tip.textContent).toContain(ACHIEVEMENT_BY_ID.kills100.how);
+    expect(t.getAttribute("aria-describedby")).toBe(tip.id);
+    fireEvent.blur(t);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("BACK and Escape both return to the main buttons, and it clicks like every button", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("ACHIEVEMENTS"));
+    fireEvent.click(screen.getByText("BACK"));
+    expect(screen.getByText("PLAY")).not.toBeNull();
+    expect(playSfx).toHaveBeenCalledTimes(2);
+    expect(unlockAudio).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByText("ACHIEVEMENTS"));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(screen.getByText("PLAY")).not.toBeNull();
+  });
+
+  it("opening it changes nothing and starts nothing", () => {
+    const { onChangeSettings, onResetProgress, onPlay, onExit } = openAchievements();
+    fireEvent.click(screen.getByText("BACK"));
+    expect(onChangeSettings).not.toHaveBeenCalled();
+    expect(onResetProgress).not.toHaveBeenCalled();
     expect(onPlay).not.toHaveBeenCalled();
     expect(onExit).not.toHaveBeenCalled();
   });
