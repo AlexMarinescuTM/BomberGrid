@@ -22,7 +22,7 @@ import type {
   PlayerDeath,
   Pos,
 } from "./bomberman.types";
-import { makeEnemies, makeGrid } from "./gridGeneration";
+import { chooseDoorTile, makeEnemies, makeGrid } from "./gridGeneration";
 import { chooseCrateDrops } from "./bombPickups";
 import {
   CRATE_BREAK_MS,
@@ -90,6 +90,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const initialGridRef = useRef<CellType[][] | null>(null);
   if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance);
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
+  // The crate the exit door hides under, fixed for the round (restart picks a
+  // new one). Hidden while that crate stands -- see "the exit door" below.
+  const [door, setDoor] = useState<Pos | null>(() => chooseDoorTile(grid));
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
   const [enemies, setEnemies] = useState<Enemy[]>(() =>
     armEnemies(makeEnemies(initialGridRef.current!, difficulty.enemies), Date.now(), difficulty.enemyMoveMs)
@@ -132,6 +135,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const idCounter = useRef(0);
   const gridRef = useRef(grid);
   gridRef.current = grid;
+  const doorRef = useRef(door);
+  doorRef.current = door;
   const playerRef = useRef(player);
   playerRef.current = player;
   const statusRef = useRef(status);
@@ -559,8 +564,11 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // Roll each destroyed crate for a bomb pickup or a power-up. Bomb pickups
     // only while there is a slot left for each one to fill -- counting the ones
     // already lying on the board -- since collecting one past the cap does nothing.
+    // The door's own crate drops nothing: it gives up the door instead, and a
+    // tile holds one thing.
+    const door = doorRef.current;
     const crateDrops = chooseCrateDrops({
-      brickCells: cells.filter((c) => c.wasBrick),
+      brickCells: cells.filter((c) => c.wasBrick && !(door && c.x === door.x && c.y === door.y)),
       bombPickupBudget: Math.max(
         0,
         MAX_BOMBS - bombCapacityRef.current - survivingPickups.length
@@ -810,6 +818,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         ...enemiesRef.current
           .filter((e) => e.state !== "dead")
           .map((e) => ({ x: e.x, y: e.y })),
+        // the exit door, once revealed (while hidden it is a crate anyway)
+        ...(doorRef.current ? [doorRef.current] : []),
       ];
 
       const tile = chooseRoamingTile({
@@ -881,15 +891,21 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     invulnerableUntil > 0 && !paused
   );
 
-  // --- win check: hold off until every incineration has finished so the
-  // victory overlay doesn't cover the last enemy's death animation ---
+  // --- the exit door: the only way to finish a round ---
+  // Hidden while its crate stands, and revealed when a blast clears it. It
+  // opens once every enemy is dead -- finished burning, not just hit, so the
+  // victory overlay never covers a death animation. Killing them all no
+  // longer ends the round by itself: the player then has to reach the door.
+  const doorRevealed = door !== null && grid[door.y]?.[door.x] !== "brick";
+  const doorOpen = doorRevealed && enemies.every((e) => e.state === "dead");
+
+  // --- win check: the player in the open doorway ---
+  // Re-checked whenever the door could open or the player could arrive, so
+  // standing in the doorway as the last enemy finishes burning counts too.
   useEffect(() => {
-    if (status !== "playing") return;
-    if (playerDeath) return;
-    if (enemies.every((e) => e.state === "dead")) {
-      setStatus("won");
-    }
-  }, [enemies, status, playerDeath]);
+    if (status !== "playing" || playerDeath || !doorOpen || !door) return;
+    if (player.x === door.x && player.y === door.y) setStatus("won");
+  }, [status, playerDeath, doorOpen, door, player]);
 
   // --- death sweeper: retires finished death animations ---
   // Only runs while something is actually dying. Driven off timestamps rather
@@ -926,6 +942,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
           ...powerUpDropsRef.current,
           ...pickupsRef.current,
           ...bombsRef.current,
+          ...(doorRef.current ? [doorRef.current] : []),
         ];
         const placed = placeDeathDrops(
           finished,
@@ -983,6 +1000,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const restart = useCallback(() => {
     const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance); // fresh procedural board every round
     const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
+    const newDoor = chooseDoorTile(newGrid); // the door hides somewhere new each round
 
     // Every ref is re-pointed synchronously, not just left to the next render.
     // Timers already in flight (the bomb fuse, the enemy AI, the contact check)
@@ -990,6 +1008,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     // previous round -- including detonating a leftover bomb against the *old*
     // grid and writing that stale board straight back over the new one.
     gridRef.current = newGrid;
+    doorRef.current = newDoor;
     enemiesRef.current = newEnemies;
     bombsRef.current = [];
     pickupsRef.current = [];
@@ -1012,6 +1031,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     roamingKindRef.current = null;
 
     setGrid(newGrid);
+    setDoor(newDoor);
     setPlayer(PLAYER_SPAWN);
     setEnemies(newEnemies);
     setBombs([]);
@@ -1105,6 +1125,8 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
   return {
     grid,
+    /** The exit door once its crate is gone, and whether it has opened; null while hidden. */
+    door: door && doorRevealed ? { x: door.x, y: door.y, open: doorOpen } : null,
     player,
     enemies,
     bombs,

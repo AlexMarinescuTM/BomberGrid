@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { COLS, CRATE_CHANCE, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
 import type { CellType, Pos } from "../src/bomberman.types";
-import { makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
+import { chooseDoorTile, makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
 import type { EnemyKind } from "../src/enemyKinds";
 import { GRID_SIZES } from "../src/gameSettings";
 
@@ -22,16 +22,25 @@ describe("makeGrid: how many crates", () => {
 
   it("puts a crate on a free tile when its roll is under the chance, and only then", () => {
     const free = crates(makeGrid(COLS, ROWS, 0.5, () => 0.49)); // every free tile gets one
-    expect(free).toBeGreaterThan(0);
-    expect(crates(makeGrid(COLS, ROWS, 0.5, () => 0.5))).toBe(0);
+    expect(free).toBeGreaterThan(1);
+    // no roll under the chance: only the one crate every board is guaranteed
+    expect(crates(makeGrid(COLS, ROWS, 0.5, () => 0.5))).toBe(1);
     // and a higher chance takes the same roll the other way
     expect(crates(makeGrid(COLS, ROWS, 0.6, () => 0.5))).toBe(free);
   });
 
   it("defaults to the original density", () => {
     const under = CRATE_CHANCE - 0.001;
-    expect(crates(makeGrid(COLS, ROWS, undefined, () => under))).toBeGreaterThan(0);
-    expect(crates(makeGrid(COLS, ROWS, undefined, () => CRATE_CHANCE))).toBe(0);
+    expect(crates(makeGrid(COLS, ROWS, undefined, () => under))).toBeGreaterThan(1);
+    expect(crates(makeGrid(COLS, ROWS, undefined, () => CRATE_CHANCE))).toBe(1);
+  });
+
+  it("always has at least one crate, for the exit door to hide under", () => {
+    const g = makeGrid(COLS, ROWS, 0); // a density that would place none
+    expect(crates(g)).toBe(1);
+    const at = g.flatMap((row, y) => row.map((c, x) => (c === "brick" ? { x, y } : null))).find(Boolean)!;
+    // and never in a spawn pocket, where it would box someone in
+    expect(SPAWN_POCKETS.some((p) => p.x === at.x && p.y === at.y)).toBe(false);
   });
 
   it("scatters about 30% fewer crates on the medium and large boards than at the small board's density", () => {
@@ -47,6 +56,36 @@ describe("makeGrid: how many crates", () => {
       };
       expect(Math.abs(total(crateChance) / total(CRATE_CHANCE) - 0.7)).toBeLessThan(0.01);
     }
+  });
+});
+
+describe("chooseDoorTile: where the exit door hides", () => {
+  it("is always under a crate, on every generated board", () => {
+    for (const size of ["small", "medium", "large"] as const) {
+      const { cols, rows, crateChance } = GRID_SIZES[size];
+      for (let i = 0; i < 200; i++) {
+        const g = makeGrid(cols, rows, crateChance);
+        const door = chooseDoorTile(g);
+        expect(door).not.toBeNull();
+        expect(g[door!.y][door!.x]).toBe("brick");
+      }
+    }
+  });
+
+  it("can be under any of the crates", () => {
+    // three crates; rolls spread across them pick each one
+    const g: CellType[][] = [
+      ["wall", "wall", "wall", "wall", "wall"],
+      ["wall", "brick", "empty", "brick", "wall"],
+      ["wall", "empty", "brick", "empty", "wall"],
+      ["wall", "wall", "wall", "wall", "wall"],
+    ];
+    const picks = [0, 0.4, 0.8].map((r) => chooseDoorTile(g, () => r));
+    expect(picks).toEqual([{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 2, y: 2 }]);
+  });
+
+  it("is null on a board with no crates at all", () => {
+    expect(chooseDoorTile([["wall", "empty", "wall"]])).toBeNull();
   });
 });
 

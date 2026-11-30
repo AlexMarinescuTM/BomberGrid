@@ -27,13 +27,16 @@ import type { EnemyKind } from "../src/enemyKinds";
 // The hook creates its own board via gridGeneration, with random crate
 // placement -- unusable for assertions that need a known layout. Mocked so
 // every test controls exactly what tiles exist and where enemies start.
+// The exit door is mocked too: no door unless a test places one, so a test's
+// crates are just crates.
 vi.mock("../src/gridGeneration", () => ({
   makeGrid: vi.fn(),
   makeEnemies: vi.fn(),
+  chooseDoorTile: vi.fn(() => null),
   nearestEmptyCell: (_grid: unknown, from: unknown) => from,
 }));
 
-import { makeEnemies, makeGrid } from "../src/gridGeneration";
+import { chooseDoorTile, makeEnemies, makeGrid } from "../src/gridGeneration";
 import { useBombermanGame } from "../src/useBombermanGame";
 
 // The hook exposes no imperative placeBomb()/stepPlayer() -- it wires its own
@@ -113,6 +116,7 @@ beforeEach(() => {
   vi.setSystemTime(0);
   vi.mocked(makeGrid).mockReset();
   vi.mocked(makeEnemies).mockReset();
+  vi.mocked(chooseDoorTile).mockReset().mockReturnValue(null);
 });
 
 afterEach(() => {
@@ -1477,15 +1481,174 @@ describe("roaming power-ups", () => {
 
   it("stops once the round is over", () => {
     vi.mocked(makeGrid).mockReturnValue(roamingGrid());
-    // no enemies alive -> the win check ends the round immediately
+    // no enemies alive, so the door is open, and it is one step east
     vi.mocked(makeEnemies).mockReturnValue(
       testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }])
     );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
     const { result } = renderHook(() => useBombermanGame());
+    pressKeyTap("ArrowRight"); // through the door
     expect(result.current.status).toBe("won");
 
     advanceGame(ROAMING_POWERUP_MS * 3);
     expect(result.current.powerUpDrops).toHaveLength(0);
+  });
+});
+
+describe("the exit door", () => {
+  /**
+   * Spawn (1,1), the door's crate east of it at (2,1), and a spur south to
+   * retreat down so the player survives their own bomb.
+   */
+  const doorGrid = () =>
+    testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }]);
+  const DOOR = { x: 2, y: 1 };
+  const allDead = () => testEnemies([{ state: "dead" }, { state: "dead" }, { state: "dead" }]);
+
+  /** Bombs the crate east of spawn and retreats out of range until it has gone off. */
+  function blowTheCrate() {
+    pressSpace(); // bomb on (1,1)
+    pressKeyTap("ArrowDown"); // (1,2) -- still in the blast
+    pressKeyTap("ArrowDown"); // (1,3) -- clear of it
+    advanceGame(BOMB_FUSE_MS + 200);
+  }
+  /** Back from (1,3) to spawn, then east into the doorway. */
+  function walkIntoTheDoor() {
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowUp");
+    pressKeyTap("ArrowRight");
+  }
+
+  it("is hidden while its crate stands", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(500);
+    expect(result.current.door).toBeNull();
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("killing every enemy no longer ends the round by itself", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead()); // nothing left to kill
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR); // but the door is still in its crate
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(2000);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("is revealed when a blast breaks its crate, and stays shut while any enemy is left", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies()); // alive, parked off the board
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(result.current.door).toEqual({ x: 2, y: 1, open: false });
+
+    walkIntoTheDoor(); // a shut door is just floor
+    expect(result.current.player).toEqual(DOOR);
+    expect(result.current.status).toBe("playing");
+  });
+
+  it("its crate drops nothing: it gives up the door instead", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const chooseCrateDrops = vi.spyOn(bombPickups, "chooseCrateDrops");
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(chooseCrateDrops).toHaveBeenCalledWith(expect.objectContaining({ brickCells: [] }));
+    expect(result.current.pickups).toHaveLength(0);
+    expect(result.current.powerUpDrops).toHaveLength(0);
+  });
+
+  it("with every enemy dead it opens, and walking through it wins the round", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+
+    blowTheCrate();
+    expect(result.current.door).toEqual({ x: 2, y: 1, open: true });
+    expect(result.current.status).toBe("playing"); // not until the player is in it
+
+    walkIntoTheDoor();
+    expect(result.current.status).toBe("won");
+  });
+
+  it("opens only once the last enemy has finished burning -- and standing in it then wins", () => {
+    // the door is already uncovered at (1,3), at the end of the retreat; the
+    // last enemy is sealed into (2,1), so the bomb on spawn is a certain kill
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(
+      testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }, { state: "dead" }, { state: "dead" }])
+    );
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 1, y: 3 });
+    const { result } = renderHook(() => useBombermanGame());
+    expect(result.current.door).toEqual({ x: 1, y: 3, open: false });
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown"); // into the shut doorway
+    advanceGame(BOMB_FUSE_MS + 200); // the enemy is hit and starts burning
+    expect(result.current.enemies[0].state).toBe("dying");
+    expect(result.current.door?.open).toBe(false); // burning is not gone
+    expect(result.current.status).toBe("playing");
+
+    advanceGame(DEATH_ANIM_MS + 100); // it burns out
+    expect(result.current.door?.open).toBe(true);
+    expect(result.current.status).toBe("won"); // already standing in it
+  });
+
+  it("a restart hides a new door", () => {
+    vi.mocked(makeGrid).mockReturnValue(doorGrid());
+    vi.mocked(makeEnemies).mockReturnValue(allDead());
+    vi.mocked(chooseDoorTile).mockReturnValue(DOOR);
+    const { result } = renderHook(() => useBombermanGame());
+    blowTheCrate();
+    expect(result.current.door).not.toBeNull();
+
+    const freshGrid = doorGrid();
+    vi.mocked(makeGrid).mockReturnValue(freshGrid);
+    vi.mocked(chooseDoorTile).mockClear();
+    act(() => result.current.restart());
+
+    expect(chooseDoorTile).toHaveBeenCalledWith(freshGrid); // chosen afresh, on the new board
+    expect(result.current.door).toBeNull(); // back under a crate
+  });
+
+  it("a roaming power-up never appears on it", () => {
+    // spawn and the uncovered door are the only floor, and the player is on spawn
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS * 2);
+    expect(result.current.powerUpDrops).toHaveLength(0); // nowhere left to put one
+  });
+
+  it("an enemy killed in the doorway drops its power-up beside it, not on it", () => {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 }); // the enemy stands in the doorway
+    const { result } = renderHook(() => useBombermanGame());
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200);
+    advanceGame(DEATH_ANIM_MS + 100);
+
+    expect(result.current.powerUpDrops).toHaveLength(1);
+    expect(result.current.powerUpDrops[0]).toMatchObject({ x: 1, y: 1 }); // sidestepped west
   });
 });
 
