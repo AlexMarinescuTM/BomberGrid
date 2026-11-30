@@ -1,5 +1,5 @@
 import type { CellType, Pos } from "./bomberman.types";
-import { POWERUP_KINDS } from "./powerUps";
+import { POWERUP_KINDS, pickPowerUpKind } from "./powerUps";
 import type { PowerUpDrop, PowerUpKind } from "./powerUps";
 import { pickRandom } from "./randomPick";
 
@@ -97,15 +97,28 @@ export function swapRoamingDrop(
 /**
  * Picks which power-up appears next -- never the same kind twice running, so
  * every swap is a visible change rather than a silent teleport.
+ *
+ * `shieldFactor` is the difficulty's shieldDropFactor: over a round, shields
+ * make up that factor times an even share of the roaming power-ups, the same
+ * as crate and enemy drops.
  */
 export function nextRoamingKind(
   previous: PowerUpKind | null,
-  roll: () => number = Math.random
+  roll: () => number = Math.random,
+  shieldFactor: number = 1
 ): PowerUpKind {
   const others = previous
     ? POWERUP_KINDS.filter((k) => k !== previous)
     : POWERUP_KINDS;
   // guards the degenerate single-kind roster, where "different" is impossible
   const pool = others.length > 0 ? others : POWERUP_KINDS;
-  return pickRandom(pool, roll);
+  // The no-repeat rule tilts the long run back towards shields: after a
+  // shield the next pick cannot be one, so the picks that can be are fewer,
+  // and scaling each of them by shieldFactor alone would land well short of
+  // the target (0.7 would cut shields by about 22%, not 30%). This per-pick
+  // factor is the one whose long-run share comes out at exactly shieldFactor
+  // times an even share. It is 1 when shieldFactor is 1.
+  const n = POWERUP_KINDS.length;
+  const perPick = previous === null ? shieldFactor : (shieldFactor * (n - 1)) / (n - shieldFactor);
+  return pickPowerUpKind({ pool, shieldFactor: perPick, roll });
 }

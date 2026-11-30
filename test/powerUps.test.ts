@@ -14,11 +14,53 @@ import {
   applyPowerUp,
   blastShapeFor,
   hasPowerUp,
+  pickPowerUpKind,
   placeDeathDrops,
   rollEnemyDrop,
   rollHeartDrop,
   secondsLeft,
 } from "../src/powerUps";
+import type { PowerUpKind } from "../src/powerUps";
+import { pickRandom } from "../src/randomPick";
+
+/** `n` rolls spread evenly across [0, 1), so a share is measured exactly rather than sampled. */
+const evenRolls = (n: number) => Array.from({ length: n }, (_, i) => (i + 0.5) / n);
+const shareOf = (kind: PowerUpKind, picks: readonly PowerUpKind[]) =>
+  picks.filter((p) => p === kind).length / picks.length;
+
+describe("pickPowerUpKind: the shield's share", () => {
+  it("at the default factor is an even pick, roll for roll", () => {
+    for (const r of evenRolls(300)) {
+      expect(pickPowerUpKind({ roll: () => r })).toBe(pickRandom(POWERUP_KINDS, () => r));
+    }
+  });
+
+  it("at 0.7 gives 30% fewer shields, and blast and kick split the rest evenly", () => {
+    const picks = evenRolls(30000).map((r) => pickPowerUpKind({ shieldFactor: 0.7, roll: () => r }));
+    expect(shareOf("invincible", picks)).toBeCloseTo((1 / 3) * 0.7, 3); // 23.3%, not 33.3%
+    expect(shareOf("pierce", picks)).toBeCloseTo(shareOf("kick", picks), 3);
+    expect(shareOf("pierce", picks)).toBeCloseTo((1 - (1 / 3) * 0.7) / 2, 3); // 38.3% each
+  });
+
+  it("in a smaller pool, scales the shield against an even share of that pool", () => {
+    const pool: PowerUpKind[] = ["invincible", "kick"];
+    const picks = evenRolls(20000).map((r) => pickPowerUpKind({ pool, shieldFactor: 0.7, roll: () => r }));
+    expect(shareOf("invincible", picks)).toBeCloseTo(0.5 * 0.7, 3);
+    expect(shareOf("kick", picks)).toBeCloseTo(1 - 0.5 * 0.7, 3);
+  });
+
+  it("leaves a pool without the shield as an even pick", () => {
+    const pool: PowerUpKind[] = ["pierce", "kick"];
+    const picks = evenRolls(20000).map((r) => pickPowerUpKind({ pool, shieldFactor: 0.7, roll: () => r }));
+    expect(shareOf("pierce", picks)).toBeCloseTo(0.5, 3);
+  });
+
+  it("always returns one of the pool's kinds, even on a roll of 1", () => {
+    for (const r of [0, 0.5, 0.999999, 1]) {
+      expect(POWERUP_KINDS).toContain(pickPowerUpKind({ shieldFactor: 0.7, roll: () => r }));
+    }
+  });
+});
 
 const parse = (rows: string[]): CellType[][] =>
   rows.map((r) => [...r].map((ch) => (ch === "#" ? "wall" : ch === "B" ? "brick" : "empty")));

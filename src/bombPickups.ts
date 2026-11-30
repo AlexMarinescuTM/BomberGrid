@@ -1,8 +1,7 @@
 import { BOMB_PICKUP_CHANCE, CRATE_DROP_CHANCE } from "./bomberman.types";
 import type { Pos } from "./bomberman.types";
-import { POWERUP_KINDS } from "./powerUps";
+import { pickPowerUpKind } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
-import { pickRandom } from "./randomPick";
 
 /** What a destroyed crate left behind: a bomb pickup, or one of the power-ups. */
 export type CrateDropKind = "bomb" | PowerUpKind;
@@ -32,15 +31,21 @@ export const CRATE_POWERUP_CHANCE = CRATE_DROP_CHANCE - BOMB_PICKUP_CHANCE;
  * crate's overall drop rate (to CRATE_POWERUP_CHANCE) at the cap.
  * CRATE_BOMB_SHARE is the dial.
  *
+ * Which power-up a crate drops scales the shield by `shieldFactor`, the
+ * difficulty's shieldDropFactor (see pickPowerUpKind). That only changes which
+ * kind comes out, never whether a crate drops anything.
+ *
  * `roll` is injectable so the behaviour can be tested deterministically.
  */
 export function chooseCrateDrops({
   brickCells,
   bombPickupBudget,
+  shieldFactor = 1,
   roll = Math.random,
 }: {
   brickCells: readonly Pos[];
   bombPickupBudget: number;
+  shieldFactor?: number;
   roll?: () => number;
 }): CrateDrop[] {
   const drops: CrateDrop[] = [];
@@ -54,7 +59,7 @@ export function chooseCrateDrops({
         budget -= 1;
       }
     } else if (r < BOMB_PICKUP_CHANCE + CRATE_POWERUP_CHANCE) {
-      drops.push({ x: c.x, y: c.y, kind: pickRandom(POWERUP_KINDS, roll) });
+      drops.push({ x: c.x, y: c.y, kind: pickPowerUpKind({ shieldFactor, roll }) });
     }
   }
 

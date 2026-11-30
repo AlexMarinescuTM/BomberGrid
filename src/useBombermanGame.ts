@@ -88,7 +88,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   const cell = cellSizeFor(settings.gridSize);
 
   const initialGridRef = useRef<CellType[][] | null>(null);
-  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows);
+  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance);
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
   const [enemies, setEnemies] = useState<Enemy[]>(() =>
@@ -565,6 +565,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         0,
         MAX_BOMBS - bombCapacityRef.current - survivingPickups.length
       ),
+      shieldFactor: difficulty.shieldDropFactor,
     });
 
     const newPickups: Pickup[] = [];
@@ -595,7 +596,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const nextPickups = [...survivingPickups, ...newPickups];
     pickupsRef.current = nextPickups;
     setPickups(nextPickups);
-  }, [cell]);
+  }, [cell, difficulty]);
 
   // --- bomb fuse -> explosion ---
   // detonate() is deliberately called outside any state updater: updaters must be
@@ -818,7 +819,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       });
       if (!tile) return; // board is full right now; try again next tick
 
-      const kind = nextRoamingKind(roamingKindRef.current);
+      const kind = nextRoamingKind(roamingKindRef.current, Math.random, difficulty.shieldDropFactor);
       idCounter.current += 1;
       const drop: PowerUpDrop = {
         id: idCounter.current,
@@ -938,7 +939,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
             chance: difficulty.heartDropChance,
           })
             ? ("heart" as const)
-            : rollEnemyDrop();
+            : rollEnemyDrop(Math.random, difficulty.shieldDropFactor);
           idCounter.current += 1;
           drops.push({
             id: idCounter.current,
@@ -980,7 +981,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   );
 
   const restart = useCallback(() => {
-    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows); // fresh procedural board every round
+    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance); // fresh procedural board every round
     const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
 
     // Every ref is re-pointed synchronously, not just left to the next render.

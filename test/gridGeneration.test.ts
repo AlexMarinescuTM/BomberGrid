@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { COLS, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
+import { COLS, CRATE_CHANCE, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
 import type { CellType, Pos } from "../src/bomberman.types";
 import { makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
 import type { EnemyKind } from "../src/enemyKinds";
+import { GRID_SIZES } from "../src/gameSettings";
 
 /** `n` enemies of one kind -- for the tests that are only about spawn spots. */
 const slimes = (n: number): EnemyKind[] => Array<EnemyKind>(n).fill("slime");
@@ -15,6 +16,39 @@ const SPAWN_POCKETS: Pos[] = [
   { x: 1, y: ROWS - 2 }, { x: 2, y: ROWS - 2 }, { x: 1, y: ROWS - 3 },
   { x: COLS - 2, y: ROWS - 2 }, { x: COLS - 3, y: ROWS - 2 }, { x: COLS - 2, y: ROWS - 3 },
 ];
+
+describe("makeGrid: how many crates", () => {
+  const crates = (g: CellType[][]) => g.flat().filter((c) => c === "brick").length;
+
+  it("puts a crate on a free tile when its roll is under the chance, and only then", () => {
+    const free = crates(makeGrid(COLS, ROWS, 0.5, () => 0.49)); // every free tile gets one
+    expect(free).toBeGreaterThan(0);
+    expect(crates(makeGrid(COLS, ROWS, 0.5, () => 0.5))).toBe(0);
+    // and a higher chance takes the same roll the other way
+    expect(crates(makeGrid(COLS, ROWS, 0.6, () => 0.5))).toBe(free);
+  });
+
+  it("defaults to the original density", () => {
+    const under = CRATE_CHANCE - 0.001;
+    expect(crates(makeGrid(COLS, ROWS, undefined, () => under))).toBeGreaterThan(0);
+    expect(crates(makeGrid(COLS, ROWS, undefined, () => CRATE_CHANCE))).toBe(0);
+  });
+
+  it("scatters about 30% fewer crates on the medium and large boards than at the small board's density", () => {
+    for (const size of ["medium", "large"] as const) {
+      const { cols, rows, crateChance } = GRID_SIZES[size];
+      // the same evenly spread rolls at both densities, so only the density differs
+      const total = (chance: number) => {
+        let i = 0;
+        const roll = () => (i++ * 0.6180339887) % 1;
+        let sum = 0;
+        for (let b = 0; b < 200; b++) sum += crates(makeGrid(cols, rows, chance, roll));
+        return sum;
+      };
+      expect(Math.abs(total(crateChance) / total(CRATE_CHANCE) - 0.7)).toBeLessThan(0.01);
+    }
+  });
+});
 
 describe("makeGrid", () => {
   it("has the configured dimensions", () => {
