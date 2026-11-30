@@ -73,7 +73,7 @@ describe("menu -> game -> menu", () => {
     click("PLAY");
 
     expect(onMenu()).toBe(false);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
     expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies);
   });
 
@@ -86,7 +86,7 @@ describe("menu -> game -> menu", () => {
 
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
     expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
   });
 
@@ -131,7 +131,7 @@ describe("menu -> game -> menu", () => {
     click("previous difficulty"); // NORMAL -> EASY
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
     expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies);
   });
 

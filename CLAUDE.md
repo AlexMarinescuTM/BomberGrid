@@ -112,7 +112,11 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - **Crate drops:** one roll per crate, 1/3 for *anything*, split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
 - **Every killed enemy drops a power-up.** First a heart is rolled: hearts come only from kills, only while lives < `MAX_LIVES` (3), at 1/4 easy, 2/4 normal, 3/4 hard (hard is deliberately the most generous).
 - **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
-- **Respawn grace:** 3s of invulnerability after respawning, shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
+- **Fewer shields on easy and normal.** `shieldDropFactor` in `DIFFICULTIES` scales the shield against an even share of the power-ups: 0.7 on easy and normal (30% fewer shields), 1 on hard (unchanged). Blast and kick split the difference, so it never changes *whether* something drops, only which kind.
+  - It applies to every source: crates, enemy kills and the roaming power-up, all through `pickPowerUpKind` (`powerUps.ts`).
+  - The roaming power-up never repeats a kind, which pulls the long run back towards shields. `nextRoamingKind` corrects for that, so shields there are 30% fewer over a round too. Without the correction, 0.7 would only cut them by about 22%. A test pins the long-run share.
+- **Fewer crates on the bigger boards.** Each free tile starts as a crate at `CRATE_CHANCE` (0.62) on the small board. Medium and large scatter 30% fewer (`crateChance` in `GRID_SIZES`, passed to `makeGrid`).
+- **Respawn grace:** 3s of invulnerability after respawning from any death. Neither enemies nor blasts can hurt the player during it (`hitPlayer` bails out for both). It's shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
 - **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
 - **Three enemy types** (`enemyKinds.ts`), all killed by a single blast:
 

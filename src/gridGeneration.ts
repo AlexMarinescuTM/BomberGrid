@@ -1,4 +1,4 @@
-import { COLS, ROWS } from "./bomberman.types";
+import { COLS, CRATE_CHANCE, ROWS } from "./bomberman.types";
 import type { CellType, Pos, Enemy } from "./bomberman.types";
 import type { EnemyKind } from "./enemyKinds";
 
@@ -6,8 +6,17 @@ import type { EnemyKind } from "./enemyKinds";
  * Builds a procedurally generated board of the given size. `cols`/`rows`
  * default to the original fixed dimensions, so existing callers (and the
  * "medium" grid size preset) are unaffected.
+ *
+ * `crateChance` is the odds each free tile starts as a crate -- the grid
+ * size's `crateChance` (bigger boards get fewer). `roll` is injectable so a
+ * test can decide exactly which tiles get one.
  */
-export function makeGrid(cols: number = COLS, rows: number = ROWS): CellType[][] {
+export function makeGrid(
+  cols: number = COLS,
+  rows: number = ROWS,
+  crateChance: number = CRATE_CHANCE,
+  roll: () => number = Math.random
+): CellType[][] {
   const grid: CellType[][] = [];
   for (let y = 0; y < rows; y++) {
     const row: CellType[] = [];
@@ -33,7 +42,7 @@ export function makeGrid(cols: number = COLS, rows: number = ROWS): CellType[][]
     for (let x = 1; x < cols - 1; x++) {
       if (grid[y][x] !== "empty") continue;
       if (clearZones.some((p) => p.x === x && p.y === y)) continue;
-      if (Math.random() < 0.62) grid[y][x] = "brick";
+      if (roll() < crateChance) grid[y][x] = "brick";
     }
   }
   return grid;

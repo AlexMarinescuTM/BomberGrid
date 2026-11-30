@@ -16,10 +16,11 @@ import * as bombPickups from "../src/bombPickups";
 import * as enemyAI from "../src/enemyAI";
 import * as sfx from "../src/sfx";
 import { BOMB_KICK_MS } from "../src/bombKick";
+import * as powerUps from "../src/powerUps";
 import { POWERUP_KINDS } from "../src/powerUps";
 import * as roamingPowerUps from "../src/roamingPowerUps";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
-import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
+import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES } from "../src/gameSettings";
 import { enemyChaseChance, enemyStepMs } from "../src/enemyKinds";
 import type { EnemyKind } from "../src/enemyKinds";
 
@@ -130,7 +131,7 @@ describe("menu-selected settings", () => {
     expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
     // these test enemies are all Type 1, so they walk at the difficulty's own pace
     expect(result.current.enemies[0].moveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
     expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies);
   });
 
@@ -142,11 +143,11 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "large", difficulty: "normal" })
     );
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
 
     vi.mocked(makeGrid).mockClear();
     act(() => result.current.restart());
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
   });
 
   it("passes the selected difficulty's enemy types to makeEnemies, at mount and on restart", () => {
@@ -326,6 +327,23 @@ describe("respawn invulnerability", () => {
     advanceGame(RESPAWN_INVULN_MS + 100);
     expect(result.current.invulnerable).toBe(false);
     expect(result.current.lives).toBeLessThan(livesAfterFirst); // it can hurt again
+  });
+
+  it("shrugs off a blast during the grace period too, not just enemies", () => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame());
+    advanceGame(FRAME_MS); // killed by the enemy standing on spawn
+    advanceGame(DEATH_ANIM_MS + 100); // respawned, grace begins
+    const lives = result.current.lives;
+    expect(result.current.invulnerable).toBe(true);
+
+    pressSpace(); // a bomb at the player's own feet
+    advanceGame(BOMB_FUSE_MS + 200); // it goes off well inside the grace
+    // the blast did cover spawn -- it caught the enemy standing there
+    expect(result.current.enemies[0].state).toBe("dying");
+    // but not the player
+    expect(result.current.playerDeath).toBeNull();
+    expect(result.current.lives).toBe(lives);
   });
 
   it("does not burn through the grace period while the game is paused", () => {
@@ -1468,6 +1486,67 @@ describe("roaming power-ups", () => {
 
     advanceGame(ROAMING_POWERUP_MS * 3);
     expect(result.current.powerUpDrops).toHaveLength(0);
+  });
+});
+
+// Easy and normal drop fewer shields than hard. The odds themselves are tested
+// in drops.test.ts and roamingPowerUps.test.ts; here it is that every source a
+// power-up can come from is told the difficulty's factor.
+describe("fewer shields on easy and normal", () => {
+  it.each(DIFFICULTY_IDS)("a crate's drop uses %s's shield factor", (difficulty) => {
+    // a crate east of spawn, and a spur south to retreat down
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const chooseCrateDrops = vi.spyOn(bombPickups, "chooseCrateDrops");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200);
+
+    expect(chooseCrateDrops).toHaveBeenCalledWith(
+      expect.objectContaining({ shieldFactor: DIFFICULTIES[difficulty].shieldDropFactor })
+    );
+  });
+
+  it.each(DIFFICULTY_IDS)("a killed enemy's drop uses %s's shield factor", (difficulty) => {
+    // an enemy sealed into (2,1), so the bomb on (1,1) is a certain kill
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(0.999); // no heart, so the power-up roll happens
+    const rollEnemyDrop = vi.spyOn(powerUps, "rollEnemyDrop");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200); // the enemy starts burning
+    advanceGame(DEATH_ANIM_MS + 100); // and drops its power-up
+
+    expect(rollEnemyDrop).toHaveBeenCalledWith(
+      expect.any(Function),
+      DIFFICULTIES[difficulty].shieldDropFactor
+    );
+  });
+
+  it.each(DIFFICULTY_IDS)("the roaming power-up uses %s's shield factor", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const nextRoamingKind = vi.spyOn(roamingPowerUps, "nextRoamingKind");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    advanceGame(ROAMING_POWERUP_MS);
+
+    expect(nextRoamingKind).toHaveBeenCalledWith(
+      null,
+      expect.any(Function),
+      DIFFICULTIES[difficulty].shieldDropFactor
+    );
   });
 });
 

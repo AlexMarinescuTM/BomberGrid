@@ -117,6 +117,40 @@ describe("chooseCrateDrops", () => {
     });
   });
 
+  describe("with a shield factor (the difficulty's shieldDropFactor)", () => {
+    /** One crate's two rolls: the drop roll, held in the power-up band, then the kind roll. */
+    const powerUpWithKindRoll = (kindRoll: number) => {
+      const rolls = [POWER_BAND(), kindRoll];
+      return () => rolls.shift()!;
+    };
+
+    it("drops 30% fewer shields at 0.7, with blast and kick taking up the difference", () => {
+      const N = 30000;
+      const kinds: Record<string, number> = {};
+      for (let i = 0; i < N; i++) {
+        const d = chooseCrateDrops({
+          brickCells: one,
+          bombPickupBudget: Infinity,
+          shieldFactor: 0.7,
+          roll: powerUpWithKindRoll((i + 0.5) / N),
+        });
+        expect(d).toHaveLength(1); // a power-up roll still always yields one
+        kinds[d[0].kind] = (kinds[d[0].kind] ?? 0) + 1;
+      }
+      expect(kinds.invincible / N).toBeCloseTo((1 / 3) * 0.7, 3);
+      expect(kinds.pierce / N).toBeCloseTo(kinds.kick / N, 3);
+    });
+
+    it("does not change how often a crate drops anything", () => {
+      const N = 50000;
+      let drops = 0;
+      for (let i = 0; i < N; i++) {
+        if (chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, shieldFactor: 0.7 }).length > 0) drops++;
+      }
+      expect(Math.abs(drops / N - CRATE_DROP_CHANCE)).toBeLessThan(0.012);
+    });
+  });
+
   describe("with a budget of fewer bomb pickups than crates rolling them", () => {
     // every crate lands in the bomb band
     const many = [{ x: 1, y: 1 }, { x: 3, y: 1 }, { x: 5, y: 1 }, { x: 7, y: 1 }];
@@ -149,6 +183,17 @@ describe("rollEnemyDrop", () => {
     for (let i = 0; i < 10000; i++) {
       expect(POWERUP_KINDS).toContain(rollEnemyDrop());
     }
+  });
+
+  it("drops 30% fewer shields at a shield factor of 0.7, and still never comes back empty", () => {
+    const N = 30000;
+    let shields = 0;
+    for (let i = 0; i < N; i++) {
+      const kind = rollEnemyDrop(() => (i + 0.5) / N, 0.7);
+      expect(POWERUP_KINDS).toContain(kind);
+      if (kind === "invincible") shields++;
+    }
+    expect(shields / N).toBeCloseTo((1 / 3) * 0.7, 3);
   });
 
   it("kind split is even across all declared kinds", () => {
