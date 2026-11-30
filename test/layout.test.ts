@@ -74,11 +74,19 @@ describe("tile sizing", () => {
 });
 
 describe("sprite sizing", () => {
-  it("draws the 16x16 art at a whole multiple of its own grid", () => {
-    for (const cell of [16, 20, 32, 38, 46, 60, 100]) {
+  // Everything on the board is 32x32 art, so only a multiple of 32 keeps every
+  // pixel square.
+  it("draws sprites at a whole multiple of 32, a whole-number scale of the 32px art", () => {
+    for (const cell of [16, 20, 32, 38, 46, 60, 64, 100]) {
       const px = spritePxFor(cell);
-      expect(px % 16).toBe(0);
-      expect(px).toBeGreaterThanOrEqual(16);
+      expect(px % 32).toBe(0);
+      expect(px).toBeGreaterThanOrEqual(32);
+    }
+  });
+
+  it("every grid size draws its sprites at a whole multiple of 32", () => {
+    for (const gridSize of GRID_SIZE_IDS) {
+      expect(boardSizeFor(gridSize).spritePx % 32).toBe(0);
     }
   });
 
@@ -92,7 +100,7 @@ describe("sprite sizing", () => {
   });
 
   it("keeps a sprite visible even in a tile smaller than the art", () => {
-    expect(spritePxFor(8)).toBe(16);
+    expect(spritePxFor(8)).toBe(32);
   });
 });
 

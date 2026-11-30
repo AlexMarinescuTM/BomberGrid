@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  BLAST_ICON_COLORS,
+  BLAST_COLORS,
   BLAST_ICON_SPRITE,
+  BLAST_SPRITE,
   BOMB_COLORS,
+  BOMB_COLORS_DIM,
+  BOMB_ICON_SPRITE,
   CRATE_COLORS,
   CRATE_SPRITES,
   WALL_COLORS,
@@ -14,11 +17,19 @@ import {
   BOMB_FUSE_FRAMES,
   BOMB_SPRITE,
   BOOT_COLORS,
+  BOOT_ICON_SPRITE,
   BOOT_SPRITE,
   ENEMY_COLORS,
+  ENEMY_ICON_COLORS,
+  ENEMY_ICON_SPRITE,
   ENEMY_IDLE_FRAMES,
   ENEMY_SPRITE,
+  FLOOR_COLORS,
+  FLOOR_SPRITES,
+  floorImage,
   HEART_COLORS,
+  HEART_COLORS_DIM,
+  HEART_DROP_SPRITE,
   HEART_SPRITE,
   PICKUP_COLORS,
   PICKUP_SPRITE,
@@ -28,6 +39,7 @@ import {
   SOUND_OFF_COLORS,
   SOUND_OFF_SPRITE,
   STAR_COLORS,
+  STAR_ICON_SPRITE,
   STAR_SPRITE,
 } from "../src/pixelArt";
 
@@ -48,12 +60,22 @@ const frames = (
 const SPRITES: [string, readonly string[], Record<string, string>][] = [
   ["PLAYER", PLAYER_SPRITE, PLAYER_COLORS],
   ["ENEMY", ENEMY_SPRITE, ENEMY_COLORS],
+  ["ENEMY_ICON", ENEMY_ICON_SPRITE, ENEMY_ICON_COLORS],
   ["BOMB", BOMB_SPRITE, BOMB_COLORS],
+  ["BOMB_ICON", BOMB_ICON_SPRITE, BOMB_COLORS],
+  // the HUD draws a bomb slot in use in the dim palette, so it must cover every glyph too
+  ["BOMB_ICON(dim)", BOMB_ICON_SPRITE, BOMB_COLORS_DIM],
   ["PICKUP", PICKUP_SPRITE, PICKUP_COLORS],
   ["STAR", STAR_SPRITE, STAR_COLORS],
-  ["BLAST_ICON", BLAST_ICON_SPRITE, BLAST_ICON_COLORS],
+  ["STAR_ICON", STAR_ICON_SPRITE, STAR_COLORS],
+  ["BLAST", BLAST_SPRITE, BLAST_COLORS],
+  ["BLAST_ICON", BLAST_ICON_SPRITE, BLAST_COLORS],
   ["BOOT", BOOT_SPRITE, BOOT_COLORS],
+  ["BOOT_ICON", BOOT_ICON_SPRITE, BOOT_COLORS],
+  ["HEART_DROP", HEART_DROP_SPRITE, HEART_COLORS],
   ["HEART", HEART_SPRITE, HEART_COLORS],
+  // a spent life in the HUD is the same heart in the dim palette
+  ["HEART(dim)", HEART_SPRITE, HEART_COLORS_DIM],
   ["SOUND_OFF", SOUND_OFF_SPRITE, SOUND_OFF_COLORS],
   ...CRATE_SPRITES.map(
     (rows, i): [string, readonly string[], Record<string, string>] => [
@@ -69,6 +91,8 @@ const SPRITES: [string, readonly string[], Record<string, string>][] = [
       WALL_COLORS,
     ]
   ),
+  // every floor layout against both tones, since either can land on any tile
+  ...FLOOR_COLORS.flatMap((palette, t) => frames(`FLOOR(tone ${t})`, FLOOR_SPRITES, palette)),
   ...frames("PLAYER_IDLE", PLAYER_IDLE_FRAMES, PLAYER_COLORS),
   ...frames("ENEMY_IDLE", ENEMY_IDLE_FRAMES, ENEMY_COLORS),
   ...frames("BOMB_FUSE", BOMB_FUSE_FRAMES, BOMB_COLORS),
@@ -90,10 +114,74 @@ describe.each(SPRITES)("%s sprite", (_name, rows, palette) => {
   });
 });
 
-describe("BOOT_SPRITE (kick power-up icon)", () => {
-  it("is a 16x16 grid, matching the other power-up icons", () => {
-    expect(BOOT_SPRITE).toHaveLength(16);
-    expect(BOOT_SPRITE.every((r) => r.length === 16)).toBe(true);
+const isSquare = (rows: readonly string[], n: number) =>
+  rows.length === n && rows.every((r) => r.length === n);
+
+// Everything that stands on the board is drawn 1:1 at 32px (see spritePxFor in
+// layout.ts), so its art must be exactly 32x32 -- every animation frame too, or
+// the sprite strip would step by the wrong width and the animation would slide.
+describe.each([
+  ["PLAYER_IDLE", PLAYER_IDLE_FRAMES],
+  ["ENEMY_IDLE", ENEMY_IDLE_FRAMES],
+  ["BOMB_FUSE", BOMB_FUSE_FRAMES],
+  ["PICKUP", [PICKUP_SPRITE]],
+  ["STAR", [STAR_SPRITE]],
+  ["BLAST", [BLAST_SPRITE]],
+  ["BOOT", [BOOT_SPRITE]],
+  ["HEART_DROP", [HEART_DROP_SPRITE]],
+] as const)("%s (on the board)", (_name, set) => {
+  it("is 32x32 in every frame", () => {
+    for (const rows of set) expect(isSquare(rows, 32)).toBe(true);
+  });
+});
+
+// Icons are drawn 1:1 at 16px -- the HUD and the power-up strip are far too
+// small for the 32px art, which would break up shrunk that far.
+describe.each([
+  ["ENEMY_ICON", ENEMY_ICON_SPRITE],
+  ["BOMB_ICON", BOMB_ICON_SPRITE],
+  ["STAR_ICON", STAR_ICON_SPRITE],
+  ["BLAST_ICON", BLAST_ICON_SPRITE],
+  ["BOOT_ICON", BOOT_ICON_SPRITE],
+  ["HEART", HEART_SPRITE],
+] as const)("%s (icon)", (_name, rows) => {
+  it("is 16x16", () => {
+    expect(isSquare(rows, 16)).toBe(true);
+  });
+});
+
+// Tiles are stretched to the tile size, and stay on the coarser 16x16 grid so
+// an uneven stretch shows less.
+describe.each([
+  ...FLOOR_SPRITES.map((rows, i) => [`FLOOR[${i}]`, rows] as const),
+  ...WALL_SPRITES.map((rows, i) => [`WALL[${i}]`, rows] as const),
+  ...CRATE_SPRITES.map((rows, i) => [`CRATE[${i}]`, rows] as const),
+])("%s (tile)", (_name, rows) => {
+  it("is 16x16", () => {
+    expect(isSquare(rows, 16)).toBe(true);
+  });
+});
+
+describe("floorImage", () => {
+  it("alternates tone like a checkerboard, so the grid still reads at a glance", () => {
+    expect(floorImage(0, 0)).not.toBe(floorImage(1, 0));
+    expect(floorImage(0, 0)).not.toBe(floorImage(0, 1));
+  });
+
+  it("is stable for a given tile", () => {
+    expect(floorImage(3, 4)).toBe(floorImage(3, 4));
+  });
+
+  it("handles every tile on any board without falling off the list, and uses every layout", () => {
+    const seen = new Set<string>();
+    for (let y = 0; y < 20; y++) {
+      for (let x = 0; x < 20; x++) {
+        const img = floorImage(x, y);
+        expect(img).toBeTruthy();
+        seen.add(img);
+      }
+    }
+    expect(seen.size).toBe(FLOOR_COLORS.length * FLOOR_SPRITES.length);
   });
 });
 

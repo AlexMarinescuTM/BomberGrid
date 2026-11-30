@@ -79,6 +79,26 @@ Notes:
 
 `sfx.ts` plays the WAVs in `src/assets/sfx/` through Web Audio. Clips decode at module load. `unlockAudio()` must run inside a user gesture, so every menu button calls it. Muting is enforced only inside `sfx.ts` (`setSoundEnabled`), so callers just call `playSfx()`. Without Web Audio (jsdom, some tabs) everything no-ops. There is no generator script for the clips; they are committed assets. Background music was removed on purpose.
 
+### Art
+
+All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images).
+
+- **Three sizes of art:**
+  - **On the board, 32×32:** everything that stands on the board (player, enemies, bombs with their fuse frames, bomb pickups, power-up drops). It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
+  - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip.
+  - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
+- **The 16-bit style** (everything follows it):
+  - each material has its own 4–5 tone ramp, lit from the top-left
+  - outlines are a dark shade of the material, not flat black (darkest on the shadow side)
+  - a part tucked under another (the body under the head) gets a cast shadow
+  - the light-to-mid transition is dithered
+  - whatever stands on the floor has a ground shadow
+  - tiles are bevelled: lit top-left, dark seam or shadow bottom-right
+
+  Fire (the blast power-up, sparks) glows instead: banded from a white-hot core outwards. New or redrawn art should match.
+- **The mute symbol (`SOUND_OFF_SPRITE`) is deliberately flat:** it's a UI glyph that sits with the text, not an object in the world.
+- **How the art was made:** a small offline helper shaded the shapes, and the output was then touched up by hand. The helper isn't in the repo. Only the resulting rows are, and those are what to edit.
+
 ### Build note
 
 `vite.config.ts` enables the React Compiler (`@rolldown/plugin-babel` + `reactCompilerPreset`); `vitest.config.ts` does not, so tests run without it.
@@ -100,6 +120,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`), and uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame.
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
+- The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
 - Practice in this repo: check each new test by breaking the behaviour it covers and watching it fail. Several old tests turned out to pass only by timing coincidence; long-running hook tests should also expect a roaming power-up to spawn every 10s.
 
 ## Known open items
