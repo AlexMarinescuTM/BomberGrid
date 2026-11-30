@@ -12,6 +12,7 @@ import {
   DIFFICULTY_IDS,
   GRID_SIZES,
   GRID_SIZE_IDS,
+  STAGES_PER_DIFFICULTY,
 } from "../src/gameSettings";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
 
@@ -51,6 +52,12 @@ describe("how many crates each grid size scatters", () => {
   it("the medium and large boards scatter 30% fewer", () => {
     expect(GRID_SIZES.medium.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
     expect(GRID_SIZES.large.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
+  });
+});
+
+describe("stages", () => {
+  it("every difficulty has 3 stages", () => {
+    expect(STAGES_PER_DIFFICULTY).toBe(3);
   });
 });
 
