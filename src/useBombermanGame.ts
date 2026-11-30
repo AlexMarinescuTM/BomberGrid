@@ -905,9 +905,20 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // --- win check: the player in the open doorway ---
   // Re-checked whenever the door could open or the player could arrive, so
   // standing in the doorway as the last enemy finishes burning counts too.
+  //
+  // The guards read the refs, not just this render's state: a frame can run
+  // between the render this effect belongs to and the effect itself, and a
+  // bomb going off in it kills the player before they made it through. And
+  // the win is published to statusRef before setStatus, like every other
+  // write: the frame loops read the ref, and one landing before the next
+  // render would otherwise still see "playing" -- letting a bomb kill the
+  // player behind the STAGE CLEAR overlay and turn it into GAME OVER.
   useEffect(() => {
     if (status !== "playing" || playerDeath || !doorOpen || !door) return;
-    if (player.x === door.x && player.y === door.y) setStatus("won");
+    if (statusRef.current !== "playing" || playerDeathRef.current) return;
+    if (player.x !== door.x || player.y !== door.y) return;
+    statusRef.current = "won";
+    setStatus("won");
   }, [status, playerDeath, doorOpen, door, player]);
 
   // --- death sweeper: retires finished death animations ---
@@ -981,6 +992,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         playerDeathRef.current = null;
         setPlayerDeath(null);
         if (livesRef.current <= 0) {
+          statusRef.current = "lost"; // synchronous, before setStatus -- see the win check
           setStatus("lost");
         } else {
           // teleport home: no slide, so contact tests don't tween across the board

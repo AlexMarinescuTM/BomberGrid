@@ -4,13 +4,15 @@ import type { EnemyKind } from "./enemyKinds";
 import { pickRandom } from "./randomPick";
 
 /**
- * Builds a procedurally generated board of the given size. `cols`/`rows`
- * default to the original fixed dimensions, so existing callers (and the
- * "medium" grid size preset) are unaffected.
+ * Builds a procedurally generated board of the given size.
  *
- * `crateChance` is the odds each free tile starts as a crate -- the grid
- * size's `crateChance` (bigger boards get fewer). `roll` is injectable so a
- * test can decide exactly which tiles get one.
+ * `crateChance` is the odds each free tile starts as a crate. The game always
+ * passes its grid size's own `crateChance` (bigger boards get fewer). The
+ * defaults are only for callers that pass nothing, such as tests: `cols`/`rows`
+ * default to the medium board's 13x11, but `crateChance` to CRATE_CHANCE, the
+ * small board's original density -- so `makeGrid()` is a medium-sized board
+ * with *more* crates than the game puts on one. `roll` is injectable so a test
+ * can decide exactly which tiles get one.
  */
 export function makeGrid(
   cols: number = COLS,

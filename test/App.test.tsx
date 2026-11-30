@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
+import { PROGRESS_STORAGE_KEY } from "../src/progress";
 
 // Integration tests for the whole app: the real Menu, the real game and the
 // real App state between them, driven only by clicks and key presses the way
@@ -251,6 +252,53 @@ describe("progress: cleared stages show on the menu's PROGRESS screen", () => {
     render(<App />);
     click("PROGRESS");
     expect(progressRow("NORMAL")).toBe("NORMAL0/3");
+  });
+
+  describe("with the game open in more than one tab", () => {
+    const saved = () => JSON.parse(localStorage.getItem(PROGRESS_STORAGE_KEY) ?? "null");
+    /** Another tab writing the shared save. Writing doesn't fire `storage` in the tab that wrote it. */
+    const anotherTabSaves = (progress: object) =>
+      localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify(progress));
+
+    it("a clear here keeps what another tab saved since this one opened", () => {
+      makeStagesQuickToClear();
+      render(<App />); // loads nothing
+      anotherTabSaves({ easy: 3, normal: 0, hard: 0 }); // EASY finished elsewhere
+
+      click("PLAY");
+      tapKey("ArrowRight"); // NORMAL stage 1, here
+      click("MAIN MENU");
+
+      expect(saved()).toEqual({ easy: 3, normal: 1, hard: 0 }); // both kept
+      click("PROGRESS");
+      expect(progressRow("EASY")).toBe("EASYCOMPLETE3/3");
+      expect(progressRow("NORMAL")).toBe("NORMAL1/3");
+    });
+
+    it("a clear here doesn't undo a reset made in another tab", () => {
+      makeStagesQuickToClear();
+      anotherTabSaves({ easy: 0, normal: 2, hard: 0 });
+      render(<App />); // loads NORMAL 2/3
+      anotherTabSaves({ easy: 0, normal: 0, hard: 0 }); // reset elsewhere
+
+      click("PLAY");
+      tapKey("ArrowRight"); // NORMAL stage 1, here
+      click("MAIN MENU");
+
+      expect(saved()).toEqual({ easy: 0, normal: 1, hard: 0 }); // not the stale 2 coming back
+    });
+
+    it("the menu shows progress saved in another tab, without a reload", () => {
+      render(<App />);
+      click("PROGRESS");
+      expect(progressRow("NORMAL")).toBe("NORMAL0/3");
+
+      anotherTabSaves({ easy: 0, normal: 2, hard: 0 });
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: PROGRESS_STORAGE_KEY }));
+      });
+      expect(progressRow("NORMAL")).toBe("NORMAL2/3");
+    });
   });
 
   it("a shorter run later never lowers the best", () => {

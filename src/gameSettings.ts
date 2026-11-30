@@ -74,6 +74,11 @@ export type DifficultyConfig = {
    * split the difference, so a drop is never lost. It applies everywhere a
    * power-up kind is rolled: crates, enemy kills and the roaming power-up.
    * Easy and normal see fewer shields; hard keeps the even share.
+   *
+   * Between 0 and 1: it can only make shields rarer, never more common. The
+   * odds behind it (pickPowerUpKind, and nextRoamingKind's correction for its
+   * no-repeat rule) break above 1 -- the roaming share passes 100% at 1.5 --
+   * and a test holds every difficulty to that range.
    */
   shieldDropFactor: number;
 };

@@ -62,7 +62,13 @@ Notes:
 - The main buttons are PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT. Each of the middle three opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
 - OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below).
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
-- **Progress is the one thing saved:** `App` loads it from `localStorage` on start and saves it each time `Bomberman` reports a cleared stage through `onStageCleared`. Settings are not saved.
+- **Progress is the one thing saved.** Settings are not saved.
+  - `App` loads progress from `localStorage` on start.
+  - When `Bomberman` reports a cleared stage through `onStageCleared`, `App` saves only if that stage is a new best for the difficulty.
+  - **Several tabs share the one save.** A clear is applied to the save as it stands now (re-read with `loadProgress()`), never to the tab's own copy, so it can't wipe another tab's progress or undo its reset. A `storage` event listener keeps the menu in step with other tabs.
+  - `Bomberman` re-reports a cleared stage whenever `onStageCleared` changes identity.
+    - `App` keeps that callback stable for the round (`useCallback` on the difficulty), and leaves state untouched when the progress didn't change (`isSameProgress`).
+    - Removing both turns a cleared stage into an infinite report → re-render → report loop. That was checked: the test run hangs rather than failing, so CI would hang too.
 
 ### Game logic vs rendering
 

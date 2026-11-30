@@ -230,6 +230,51 @@ describe("PROGRESS", () => {
       expect(screen.getByText("PLAY")).not.toBeNull();
     });
 
+    it("holding Escape on the question only cancels it: the key's auto-repeat doesn't leave the screen", () => {
+      renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      // the press, then the auto-repeat that follows while the key is held --
+      // each its own act(), since a real repeat arrives after React re-renders
+      escape();
+      for (let i = 0; i < 3; i++) {
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", repeat: true }));
+        });
+      }
+      expect(screen.queryByText("RESET ALL PROGRESS?")).toBeNull();
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("PROGRESS"); // still here
+    });
+
+    describe("keyboard focus", () => {
+      it("moves to NO, the safe answer, when the question appears", () => {
+        renderMenu({ progress: SOME_PROGRESS });
+        openProgress();
+        fireEvent.click(screen.getByText("RESET PROGRESS"));
+        expect(document.activeElement).toBe(screen.getByText("NO"));
+      });
+
+      it("goes back to RESET PROGRESS when the question is cancelled, with NO or Escape", () => {
+        renderMenu({ progress: SOME_PROGRESS });
+        openProgress();
+        fireEvent.click(screen.getByText("RESET PROGRESS"));
+        fireEvent.click(screen.getByText("NO"));
+        expect(document.activeElement).toBe(screen.getByText("RESET PROGRESS"));
+
+        fireEvent.click(screen.getByText("RESET PROGRESS"));
+        escape();
+        expect(document.activeElement).toBe(screen.getByText("RESET PROGRESS"));
+      });
+
+      it("goes to BACK once reset, since there is nothing left to reset", () => {
+        renderMenu({ progress: SOME_PROGRESS });
+        openProgress();
+        fireEvent.click(screen.getByText("RESET PROGRESS"));
+        fireEvent.click(screen.getByText("YES"));
+        expect(document.activeElement).toBe(screen.getByText("BACK"));
+      });
+    });
+
     it("is there but can't be pressed while there is nothing to reset", () => {
       const { onResetProgress } = renderMenu(); // nothing cleared
       openProgress();
