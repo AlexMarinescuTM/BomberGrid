@@ -30,13 +30,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderGame(settings: GameSettings = DEFAULT_SETTINGS) {
+function renderGame(settings: GameSettings = DEFAULT_SETTINGS, onStageCleared = vi.fn()) {
   return render(
     <Bomberman
       settings={settings}
       onBackToMenu={vi.fn()}
       audioSettings={{ soundEnabled: false }}
       onChangeAudioSettings={vi.fn()}
+      onStageCleared={onStageCleared}
     />
   );
 }
@@ -83,6 +84,20 @@ describe("stages on screen", () => {
     expect(hudStage()).toBe(`1/${STAGES_PER_DIFFICULTY}`);
   });
 
+  it("reports each cleared stage by number, for the menu's progress", () => {
+    const onStageCleared = vi.fn();
+    renderGame(DEFAULT_SETTINGS, onStageCleared);
+    expect(onStageCleared).not.toHaveBeenCalled(); // nothing cleared yet
+
+    for (let s = 1; s <= STAGES_PER_DIFFICULTY; s++) {
+      clearStage();
+      expect(onStageCleared).toHaveBeenLastCalledWith(s);
+      if (s < STAGES_PER_DIFFICULTY) fireEvent.click(screen.getByText("NEXT STAGE"));
+    }
+    // never a stage that was not cleared
+    expect(new Set(onStageCleared.mock.calls.map(([s]) => s))).toEqual(new Set([1, 2, 3]));
+  });
+
   it("names the difficulty that was finished", () => {
     renderGame({ ...DEFAULT_SETTINGS, difficulty: "hard" });
     for (let s = 1; s < STAGES_PER_DIFFICULTY; s++) {
@@ -95,7 +110,8 @@ describe("stages on screen", () => {
 
   it("a game over offers PLAY AGAIN, which goes back to stage 1", () => {
     vi.useFakeTimers();
-    renderGame({ ...DEFAULT_SETTINGS, difficulty: "hard" }); // 2 lives
+    const onStageCleared = vi.fn();
+    renderGame({ ...DEFAULT_SETTINGS, difficulty: "hard" }, onStageCleared); // 2 lives
     clearStage();
     fireEvent.click(screen.getByText("NEXT STAGE"));
     expect(hudStage()).toBe(`2/${STAGES_PER_DIFFICULTY}`);
@@ -112,6 +128,8 @@ describe("stages on screen", () => {
     }
     expect(screen.getByText("GAME OVER")).toBeTruthy();
     expect(screen.queryByText("NEXT STAGE")).toBeNull();
+    // stage 1 was cleared; stage 2, lost, was never reported
+    expect(onStageCleared.mock.calls.every(([s]) => s === 1)).toBe(true);
 
     fireEvent.click(screen.getByText("PLAY AGAIN"));
     expect(hudStage()).toBe(`1/${STAGES_PER_DIFFICULTY}`);

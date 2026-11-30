@@ -15,7 +15,7 @@ npm run dev
 
 `npm run dev` starts the Vite dev server and prints a local URL (typically `http://localhost:5173`) — open it in a browser to play.
 
-**Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, M to mute and unmute, Esc to quit to the menu. The same list is under CONTROLS in the main menu.
+**Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, M to mute and unmute, Esc to quit to the menu. The same list is under CONTROLS in the main menu. Grid size, difficulty and sound are under OPTIONS, and PROGRESS shows how many stages you've cleared on each difficulty (saved in your browser).
 
 **Goal:** one crate on every board hides the exit door. Blow it open, defeat every enemy so the door unlocks, then walk through it to clear the stage. Clear all 3 stages to finish the game on that difficulty; a game over sends you back to stage 1.
 

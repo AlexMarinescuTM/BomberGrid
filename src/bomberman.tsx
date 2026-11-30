@@ -283,12 +283,15 @@ export default function Bomberman({
   onBackToMenu,
   audioSettings,
   onChangeAudioSettings,
+  onStageCleared,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
   /** The menu's SOUND setting, which M toggles from in here too. */
   audioSettings: AudioSettings;
   onChangeAudioSettings: (next: AudioSettings) => void;
+  /** Told the stage number each time one is cleared, for the menu's progress. */
+  onStageCleared?: (stage: number) => void;
 }) {
   const {
     grid,
@@ -319,6 +322,13 @@ export default function Bomberman({
   } = useBombermanGame(settings);
   // the last stage cleared is the whole difficulty finished
   const finishedDifficulty = status === "won" && stage === STAGES_PER_DIFFICULTY;
+
+  // Report each cleared stage, for the menu's progress. Recording one is
+  // idempotent (a best only ever goes up), so it is harmless if this runs
+  // again for the same stage.
+  useEffect(() => {
+    if (status === "won") onStageCleared?.(stage);
+  }, [status, stage, onStageCleared]);
 
   // The grid's own shape drives layout rather than the fixed COLS/ROWS
   // constants, since the menu's grid-size choice can make it any size.

@@ -58,11 +58,17 @@ Notes:
 
 `App.tsx` switches between three screens (`Menu`, `Bomberman`, an exit screen) inside `GameShell`. Every screen is a fixed **800×600** (`layout.ts`); `GameShell` scales that one screen to the window by a whole-number factor so the pixel art stays crisp. Nothing measures the DOM or the viewport: every chrome row has a declared height, and the board gets exactly what's left. The grid-size setting changes **tile size, not window size** (`cellSizeFor`).
 
+**The menu** (`Menu.tsx`):
+- The main buttons are PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT. Each of the middle three opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
+- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below).
+- Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
+- **Progress is the one thing saved:** `App` loads it from `localStorage` on start and saves it each time `Bomberman` reports a cleared stage through `onStageCleared`. Settings are not saved.
+
 ### Game logic vs rendering
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`.
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`, `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress).
 
 ### Conventions the hook depends on (read before changing it)
 
@@ -143,7 +149,15 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - **Every stage starts fresh:** a new board and door, the difficulty's usual enemy lineup and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
   - **A cleared stage** shows "STAGE n CLEAR" with NEXT STAGE. The HUD shows `STAGE n/3`.
   - **A game over on any stage** goes back to stage 1: PLAY AGAIN restarts the difficulty, and `nextStage()` refuses to move on after a loss.
-  - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1). Nothing is saved afterwards.
+  - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1).
+- **Progress** (the menu's PROGRESS screen): for each difficulty, the most of its stages the player has cleared, shown as `n/3`, plus COMPLETE at 3/3.
+  - It's the player's best, so a shorter run later never lowers it.
+  - It's saved in the browser, so it's still there next visit.
+  - RESET PROGRESS on that screen wipes it back to 0/3 everywhere, saved that way.
+    - It always asks first ("RESET ALL PROGRESS?" YES / NO).
+    - While it asks, BACK and Escape cancel the question rather than leaving the screen.
+    - The button is dimmed and disabled while nothing has been cleared.
+  - The owner chose a PROGRESS screen behind its own button over showing it on the main menu, and stages-per-difficulty over a simple finished/not-finished mark.
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
@@ -152,6 +166,9 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`). `chooseDoorTile` is mocked to return null, so a test has no exit door unless it places one; a door placed on an open tile is uncovered from the start. `testEnemies` always returns three enemies, so a test that needs the door open must mark the unused ones `dead`. It uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame.
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
+  - The settings are behind OPTIONS, so tests pick them with `inOptions(...)`, which opens OPTIONS, picks, and goes BACK.
+  - `localStorage` is cleared before each test, so saved progress never leaks between tests.
+  - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.

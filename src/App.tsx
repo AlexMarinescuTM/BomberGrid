@@ -11,6 +11,8 @@ import {
 } from "./layout";
 import GameShell from "./GameShell";
 import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { NO_PROGRESS, loadProgress, recordStageCleared, saveProgress } from "./progress";
+import type { Progress } from "./progress";
 
 type Screen = "menu" | "playing" | "exited";
 
@@ -99,6 +101,22 @@ function App() {
   const [screen, setScreen] = useState<Screen>("menu");
   const [settings, setSettings] = useState<GameSettings>(DEFAULT_SETTINGS);
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(DEFAULT_AUDIO_SETTINGS);
+  // the player's best on each difficulty, read once from this browser's save
+  const [progress, setProgress] = useState<Progress>(() => loadProgress());
+
+  /** A stage of the current difficulty was cleared: remember it, and save it if it's a new best. */
+  const recordStageClear = (stage: number) => {
+    const next = recordStageCleared(progress, settings.difficulty, stage);
+    if (next === progress) return;
+    setProgress(next);
+    saveProgress(next);
+  };
+
+  /** The menu's RESET PROGRESS, once confirmed: back to nothing cleared, and saved that way. */
+  const resetProgress = () => {
+    setProgress(NO_PROGRESS);
+    saveProgress(NO_PROGRESS);
+  };
 
   // One shell around every screen: it owns the letterboxing and the scale that
   // fits the fixed 800x600 game to whatever monitor it's on, so no screen
@@ -111,11 +129,14 @@ function App() {
           onBackToMenu={() => setScreen("menu")}
           audioSettings={audioSettings}
           onChangeAudioSettings={setAudioSettings}
+          onStageCleared={recordStageClear}
         />
       ) : screen === "exited" ? (
         <ExitScreen onBackToMenu={() => setScreen("menu")} />
       ) : (
         <Menu
+          progress={progress}
+          onResetProgress={resetProgress}
           settings={settings}
           onChangeSettings={setSettings}
           audioSettings={audioSettings}
