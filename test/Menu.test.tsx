@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Menu from "../src/Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
+import { NO_PROGRESS } from "../src/progress";
 
 // The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
 // which jsdom doesn't have -- and this file isn't testing that machinery
@@ -22,6 +23,8 @@ afterEach(() => {
 
 function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) {
   const props = {
+    progress: NO_PROGRESS,
+    onResetProgress: vi.fn(),
     settings: DEFAULT_SETTINGS,
     onChangeSettings: vi.fn(),
     audioSettings: DEFAULT_AUDIO_SETTINGS,
@@ -33,6 +36,38 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) 
   render(<Menu {...props} />);
   return props;
 }
+
+const openOptions = () => fireEvent.click(screen.getByText("OPTIONS"));
+
+describe("the main menu", () => {
+  it("is PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT, in that order", () => {
+    renderMenu();
+    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(labels).toEqual(["PLAY", "PROGRESS", "OPTIONS", "CONTROLS", "EXIT"]);
+  });
+
+  it("no longer carries the settings: they are under OPTIONS", () => {
+    renderMenu();
+    expect(screen.queryByText("GRID SIZE")).toBeNull();
+    expect(screen.queryByText("DIFFICULTY")).toBeNull();
+    expect(screen.queryByText("SOUND")).toBeNull();
+  });
+
+  it("letters every button the same way, PLAY and CONTROLS included", () => {
+    renderMenu();
+    const lettering = (b: HTMLElement) => [b.style.fontSize, b.style.letterSpacing, b.style.padding, b.style.width];
+    const [play, ...rest] = screen.getAllByRole("button");
+    for (const b of rest) expect(lettering(b)).toEqual(lettering(play));
+  });
+
+  it("sizes the buttons up to fill the menu, bigger than the in-game ones", () => {
+    renderMenu();
+    // the overlay buttons in the game are 10px lettering on 12px/20px padding
+    const play = screen.getByText("PLAY");
+    expect(parseInt(play.style.fontSize)).toBeGreaterThan(10);
+    expect(play.style.padding).toBe("16px 24px");
+  });
+});
 
 describe("menu button audio", () => {
   it("PLAY unlocks audio, clicks, and still calls onPlay", () => {
@@ -53,6 +88,8 @@ describe("menu button audio", () => {
 
   it("the grid-size and difficulty arrows click too, and still cycle the setting", () => {
     const { onChangeSettings } = renderMenu();
+    openOptions();
+    vi.mocked(playSfx).mockClear();
 
     fireEvent.click(screen.getByLabelText("next grid size"));
     expect(playSfx).toHaveBeenCalledWith("click");
@@ -69,14 +106,172 @@ describe("menu button audio", () => {
   it("every button unlocks on its own, not just the first one pressed", () => {
     renderMenu();
     fireEvent.click(screen.getByText("PLAY"));
+    openOptions();
     fireEvent.click(screen.getByLabelText("next grid size"));
+    expect(unlockAudio).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe("OPTIONS", () => {
+  it("opens the grid size, difficulty and sound settings in place of the main buttons", () => {
+    renderMenu();
+    openOptions();
+    expect(screen.getByText("GRID SIZE")).not.toBeNull();
+    expect(screen.getByText("DIFFICULTY")).not.toBeNull();
+    expect(screen.getByText("SOUND")).not.toBeNull();
+    // each showing its current value
+    expect(screen.getByText("MEDIUM")).not.toBeNull();
+    expect(screen.getByText("NORMAL")).not.toBeNull();
+    expect(screen.getByText("ON")).not.toBeNull();
+    expect(screen.queryByText("PLAY")).toBeNull();
+    expect(screen.getByText("BOMBER GRID")).not.toBeNull(); // under the same title
+  });
+
+  it("is headed and closed the same way as CONTROLS", () => {
+    renderMenu();
+    openOptions();
+    const optionsHeading = screen.getByRole("heading", { level: 2 });
+    expect(optionsHeading.textContent).toBe("OPTIONS");
+    fireEvent.click(screen.getByText("BACK"));
+
+    fireEvent.click(screen.getByText("CONTROLS"));
+    const controlsHeading = screen.getByRole("heading", { level: 2 });
+    expect(optionsHeading.getAttribute("style")).toBe(controlsHeading.getAttribute("style"));
+  });
+
+  it("BACK and Escape both return to the main buttons", () => {
+    renderMenu();
+    openOptions();
+    fireEvent.click(screen.getByText("BACK"));
+    expect(screen.getByText("PLAY")).not.toBeNull();
+
+    openOptions();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(screen.getByText("PLAY")).not.toBeNull();
+    expect(screen.queryByText("GRID SIZE")).toBeNull();
+  });
+
+  it("opening and closing it changes no setting and starts nothing", () => {
+    const { onChangeSettings, onChangeAudioSettings, onPlay } = renderMenu();
+    openOptions();
+    fireEvent.click(screen.getByText("BACK"));
+    expect(onChangeSettings).not.toHaveBeenCalled();
+    expect(onChangeAudioSettings).not.toHaveBeenCalled();
+    expect(onPlay).not.toHaveBeenCalled();
+  });
+});
+
+describe("PROGRESS", () => {
+  /** Each difficulty's row on the PROGRESS screen, as one string. */
+  function progressRows() {
+    return ["EASY", "NORMAL", "HARD"].map((d) => screen.getByText(d).parentElement!.textContent);
+  }
+
+  it("shows how many of each difficulty's stages have been cleared, and COMPLETE once all are", () => {
+    renderMenu({ progress: { easy: 3, normal: 1, hard: 0 } });
+    fireEvent.click(screen.getByText("PROGRESS"));
+    expect(progressRows()).toEqual(["EASYCOMPLETE3/3", "NORMAL1/3", "HARD0/3"]);
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("PROGRESS");
+  });
+
+  it("with nothing played yet, every difficulty is at 0", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("PROGRESS"));
+    expect(progressRows()).toEqual(["EASY0/3", "NORMAL0/3", "HARD0/3"]);
+    expect(screen.queryByText("COMPLETE")).toBeNull();
+  });
+
+  describe("RESET PROGRESS", () => {
+    const SOME_PROGRESS = { easy: 3, normal: 1, hard: 0 };
+    const openProgress = () => fireEvent.click(screen.getByText("PROGRESS"));
+    const escape = () =>
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+      });
+
+    it("asks first, rather than wiping straight away", () => {
+      const { onResetProgress } = renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      expect(screen.getByText("RESET ALL PROGRESS?")).not.toBeNull();
+      expect(onResetProgress).not.toHaveBeenCalled();
+    });
+
+    it("YES resets it, and the question goes away", () => {
+      const { onResetProgress } = renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      fireEvent.click(screen.getByText("YES"));
+      expect(onResetProgress).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText("RESET ALL PROGRESS?")).toBeNull();
+    });
+
+    it("NO leaves the progress alone", () => {
+      const { onResetProgress } = renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      fireEvent.click(screen.getByText("NO"));
+      expect(onResetProgress).not.toHaveBeenCalled();
+      expect(screen.getByText("RESET PROGRESS")).not.toBeNull(); // back to the button
+    });
+
+    it("Escape while it asks just cancels the question, staying on PROGRESS", () => {
+      const { onResetProgress } = renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      escape();
+      expect(onResetProgress).not.toHaveBeenCalled();
+      expect(screen.queryByText("RESET ALL PROGRESS?")).toBeNull();
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("PROGRESS");
+
+      escape(); // and a second Escape leaves the screen as usual
+      expect(screen.getByText("PLAY")).not.toBeNull();
+    });
+
+    it("is there but can't be pressed while there is nothing to reset", () => {
+      const { onResetProgress } = renderMenu(); // nothing cleared
+      openProgress();
+      const reset = screen.getByRole("button", { name: "RESET PROGRESS" }) as HTMLButtonElement;
+      expect(reset.disabled).toBe(true);
+      fireEvent.click(reset);
+      expect(screen.queryByText("RESET ALL PROGRESS?")).toBeNull();
+      expect(onResetProgress).not.toHaveBeenCalled();
+    });
+
+    it("its buttons click and unlock audio like every other", () => {
+      renderMenu({ progress: SOME_PROGRESS });
+      openProgress();
+      vi.mocked(playSfx).mockClear();
+      vi.mocked(unlockAudio).mockClear();
+      fireEvent.click(screen.getByText("RESET PROGRESS"));
+      fireEvent.click(screen.getByText("NO"));
+      expect(playSfx).toHaveBeenCalledTimes(2);
+      expect(unlockAudio).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("BACK and Escape both return to the main buttons, and it clicks like every button", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("PROGRESS"));
+    fireEvent.click(screen.getByText("BACK"));
+    expect(screen.getByText("PLAY")).not.toBeNull();
+    expect(playSfx).toHaveBeenCalledTimes(2);
     expect(unlockAudio).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByText("PROGRESS"));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(screen.getByText("PLAY")).not.toBeNull();
   });
 });
 
 describe("the SOUND toggle", () => {
   it("starts ON and flips to OFF, calling setSoundEnabled and updating settings", () => {
     const { onChangeAudioSettings } = renderMenu();
+    openOptions();
     expect(screen.getByText("ON")).not.toBeNull();
 
     fireEvent.click(screen.getByLabelText("next sound"));
@@ -88,6 +283,7 @@ describe("the SOUND toggle", () => {
     const { onChangeAudioSettings } = renderMenu({
       audioSettings: { soundEnabled: false },
     });
+    openOptions();
     expect(screen.getByText("OFF")).not.toBeNull();
 
     fireEvent.click(screen.getByLabelText("next sound"));
@@ -97,6 +293,7 @@ describe("the SOUND toggle", () => {
 
   it("either arrow flips the same boolean -- there's no meaningful 'direction' for two states", () => {
     const { onChangeAudioSettings } = renderMenu();
+    openOptions();
     fireEvent.click(screen.getByLabelText("previous sound")); // "previous", not "next" -- still just flips
     expect(onChangeAudioSettings).toHaveBeenCalledWith({ soundEnabled: false });
   });
