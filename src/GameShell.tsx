@@ -54,6 +54,8 @@ export default function GameShell({ children }: { children: ReactNode }) {
           // flex-shrink would squash the screen out of its 4:3 shape on a
           // window too small for it; the scale above is what handles that case.
           flex: "none",
+          // overlays such as the achievement pop-up position themselves on the screen
+          position: "relative",
           transform: `scale(${scale})`,
           transformOrigin: "center",
           // Upscaled art is enlarged, never smoothed -- a 2x screen should look

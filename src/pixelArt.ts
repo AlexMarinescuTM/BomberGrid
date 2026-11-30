@@ -1305,6 +1305,44 @@ export const HEART_COLORS_DIM: Record<string, string> = {
 };
 
 /**
+ * An achievement: a two-handled cup on a stem and base, in the star's gold
+ * ramp, lit from the top-left. Shown on the ACHIEVEMENTS screen and in the
+ * unlock pop-up; a locked one is the same cup in TROPHY_COLORS_LOCKED.
+ */
+export const TROPHY_ICON_SPRITE = [
+  "................",
+  "..kkkkkkkkkkkK..",
+  "kkkeWdddcccbaKKK",
+  "k.kedddcccbbaK.K",
+  "k.kddddcccbbaK.K",
+  ".kkdddcccbbbaKK.",
+  "..kddcccccbbaK..",
+  "...kdccccbbaK...",
+  "....kdccbbaK....",
+  ".....kcbbaK.....",
+  "......kcaK......",
+  "......kcaK......",
+  ".....kdcbaK.....",
+  "...kdeddccbaK...",
+  "...kdcccbbbaK...",
+  "....KKKKKKKK....",
+] as const;
+
+export const TROPHY_COLORS: Record<string, string> = { ...STAR_COLORS };
+
+/** A locked achievement: the cup in flat greys, readable on the panel but plainly not won. */
+export const TROPHY_COLORS_LOCKED: Record<string, string> = {
+  K: "#16161f",
+  k: "#2c2c3c",
+  a: "#3a3a4c",
+  b: "#4a4a5e",
+  c: "#5c5c72",
+  d: "#707088",
+  e: "#8585a0",
+  W: "#9a9ab4",
+};
+
+/**
  * Sound off: the usual mute symbol -- a speaker, its sound waves dimmed, and a
  * red stroke straight through the lot. Shown in the HUD while sound is muted.
  * 10x10, so it is drawn at 20px to keep every pixel square.

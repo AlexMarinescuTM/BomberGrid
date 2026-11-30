@@ -3,6 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { DIFFICULTIES, GRID_SIZES } from "../src/gameSettings";
 import { PROGRESS_STORAGE_KEY } from "../src/progress";
+import { ACHIEVEMENTS, ACHIEVEMENTS_STORAGE_KEY } from "../src/achievements";
+import type { AchievementId, AchievementSave } from "../src/achievements";
+import { ACHIEVEMENT_TOAST_MS } from "../src/AchievementToast";
+import { BOMB_FUSE_MS } from "../src/bomberman.types";
+import type { CellType, Enemy } from "../src/bomberman.types";
 
 // Integration tests for the whole app: the real Menu, the real game and the
 // real App state between them, driven only by clicks and key presses the way
@@ -30,7 +35,7 @@ vi.mock("../src/gridGeneration", async (importOriginal) => {
   };
 });
 import { chooseDoorTile, makeEnemies, makeGrid } from "../src/gridGeneration";
-import { setSoundEnabled } from "../src/sfx";
+import { playSfx, setSoundEnabled } from "../src/sfx";
 
 const realGeneration = await vi.importActual<typeof import("../src/gridGeneration")>("../src/gridGeneration");
 
@@ -345,6 +350,215 @@ describe("mute: the game's M key and the menu's SOUND row are one setting", () =
     quitToMenu();
     click("OPTIONS");
     expect(screen.getByText("ON")).not.toBeNull();
+  });
+});
+
+describe("achievements", () => {
+  const saved = (): AchievementSave | null => JSON.parse(localStorage.getItem(ACHIEVEMENTS_STORAGE_KEY) ?? "null");
+  const seed = (s: Partial<AchievementSave>) =>
+    localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify({ unlocked: [], kills: 0, killedKinds: [], ...s }));
+  /** The unlock pop-up, if one is up. */
+  const toast = () => screen.queryByRole("status", { name: /^Achievement unlocked/ });
+  const toastName = () => toast()?.getAttribute("aria-label")?.replace("Achievement unlocked: ", "");
+  const chimes = () => vi.mocked(playSfx).mock.calls.filter(([kind]) => kind === "achievement").length;
+  /** How the ACHIEVEMENTS screen lists one: "NAME, unlocked" or "NAME, locked". */
+  const listed = (name: string) => screen.getByRole("listitem", { name: new RegExp(`^${name},`) }).getAttribute("aria-label");
+
+  describe("killing enemies (a real kill: bomb, retreat, blast)", () => {
+    /**
+     * Player at (1,1) with an escape route south, and one enemy sealed into
+     * (2,1): its only open neighbour is the tile the bomb goes on, and enemies
+     * never step onto a bomb, so the blast always catches it.
+     */
+    function sealedEnemy(kind: Enemy["kind"] = "slime") {
+      const { cols, rows } = GRID_SIZES.medium;
+      const grid: CellType[][] = Array.from({ length: rows }, () => Array<CellType>(cols).fill("wall"));
+      for (const [x, y] of [[1, 1], [2, 1], [1, 2], [1, 3]]) grid[y][x] = "empty";
+      vi.mocked(makeGrid).mockReturnValue(grid);
+      vi.mocked(chooseDoorTile).mockReturnValue(null);
+      const enemy: Enemy = {
+        id: 0, kind, x: 2, y: 1, state: "alive", dyingSince: null, facing: null,
+        fromX: 2, fromY: 1, movedAt: 0, moveMs: 0, nextMoveAt: 0,
+      };
+      vi.mocked(makeEnemies).mockReturnValue([enemy]);
+    }
+
+    function killTheEnemy() {
+      pressKey(" "); // bomb on (1,1)
+      tapKey("ArrowDown"); // (1,2)
+      tapKey("ArrowDown"); // (1,3), clear of the blast
+      act(() => vi.advanceTimersByTime(BOMB_FUSE_MS + 200)); // it goes off, and the enemy goes down
+    }
+
+    // Fake timers here, unlike the rest of this file: a fuse has to burn down.
+    beforeEach(() => {
+      vi.useFakeTimers();
+      sealedEnemy();
+    });
+    afterEach(() => {
+      cleanup(); // while the fake clock still owns the game's pending frame
+      vi.useRealTimers();
+      // the shared beforeEach only clears makeGrid's calls, so put the real board back here
+      vi.mocked(makeGrid).mockImplementation(realGeneration.makeGrid);
+    });
+
+    it("counts the kill, and saves it for next time", () => {
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+      expect(saved()).toMatchObject({ kills: 1, killedKinds: ["slime"], unlocked: [] });
+      expect(toast()).toBeNull(); // one kill unlocks nothing
+    });
+
+    it("the tenth kill unlocks PEST CONTROL: the pop-up shows with the chime, then goes", () => {
+      seed({ kills: 9 });
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+
+      expect(toastName()).toBe("PEST CONTROL");
+      expect(chimes()).toBe(1);
+      expect(saved()).toMatchObject({ kills: 10, unlocked: ["kills10"] });
+
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS));
+      expect(toast()).toBeNull();
+
+      quitToMenu();
+      click("ACHIEVEMENTS");
+      expect(listed("PEST CONTROL")).toBe("PEST CONTROL, unlocked");
+      expect(listed("EXTERMINATOR")).toBe("EXTERMINATOR, locked");
+    });
+
+    it("two unlocked by one kill show one after the other, each with the chime", () => {
+      seed({ kills: 9, killedKinds: ["imp", "ghost"] }); // a slime is the last type missing
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+
+      expect(toastName()).toBe("PEST CONTROL");
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS));
+      expect(toastName()).toBe("FULL BESTIARY");
+      expect(chimes()).toBe(2);
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS));
+      expect(toast()).toBeNull();
+    });
+
+    it("unlocking the last of the others unlocks COMPLETIONIST right after it", () => {
+      const others = ACHIEVEMENTS.map((a) => a.id).filter((id) => id !== "kills10" && id !== "everyAchievement");
+      seed({ kills: 9, unlocked: others });
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+
+      expect(toastName()).toBe("PEST CONTROL");
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS));
+      expect(toastName()).toBe("COMPLETIONIST");
+      expect(saved()!.unlocked).toHaveLength(ACHIEVEMENTS.length);
+    });
+
+    // App re-renders whenever the save changes; that must not restart the
+    // pop-up's clock, or one would stay up for as long as things kept happening.
+    it("the pop-up keeps to its time while other things change around it", () => {
+      seed({ kills: 9 });
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+      expect(toastName()).toBe("PEST CONTROL");
+
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS / 2));
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: ACHIEVEMENTS_STORAGE_KEY })); // re-renders App
+      });
+      act(() => vi.advanceTimersByTime(ACHIEVEMENT_TOAST_MS / 2));
+      expect(toast()).toBeNull();
+    });
+
+    it("the pop-up isn't cut short by leaving for the menu", () => {
+      seed({ kills: 9 });
+      render(<App />);
+      click("PLAY");
+      killTheEnemy();
+      quitToMenu();
+      expect(onMenu()).toBe(true);
+      expect(toastName()).toBe("PEST CONTROL");
+    });
+
+    it("a kill here adds to kills another tab saved since this one opened", () => {
+      seed({ kills: 5 });
+      render(<App />);
+      seed({ kills: 8, killedKinds: ["ghost"] }); // another tab, meanwhile
+      click("PLAY");
+      killTheEnemy();
+      expect(saved()).toMatchObject({ kills: 9, killedKinds: ["ghost", "slime"] });
+    });
+  });
+
+  describe("clearing stages", () => {
+    /** The door uncovered beside spawn and every enemy already dead: one step east clears a stage. */
+    function makeStagesQuickToClear() {
+      vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+      vi.mocked(makeEnemies).mockImplementation((grid, kinds) =>
+        realGeneration.makeEnemies(grid, kinds).map((e) => ({ ...e, state: "dead" as const }))
+      );
+    }
+
+    it("finishing every stage of a difficulty unlocks its achievement, with the pop-up", () => {
+      makeStagesQuickToClear();
+      render(<App />);
+      inOptions(() => click("previous difficulty")); // NORMAL -> EASY
+      click("PLAY");
+      tapKey("ArrowRight");
+      click("NEXT STAGE");
+      tapKey("ArrowRight");
+      expect(toast()).toBeNull(); // two of three is not finished
+      click("NEXT STAGE");
+      tapKey("ArrowRight");
+
+      expect(toastName()).toBe("GRID ROOKIE");
+      expect(chimes()).toBe(1);
+      // the enemies these stages started with were already down: none were killed here
+      expect(saved()).toMatchObject({ unlocked: ["clearEasy"], kills: 0 });
+    });
+  });
+
+  // A player who finished a difficulty before there were achievements.
+  it("achievements already earned by saved progress unlock quietly on the next visit", () => {
+    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({ easy: 3, normal: 3, hard: 1 }));
+    render(<App />);
+    expect(toast()).toBeNull();
+    expect(chimes()).toBe(0);
+    expect(saved()!.unlocked).toEqual(["clearEasy", "clearNormal"] satisfies AchievementId[]);
+
+    click("ACHIEVEMENTS");
+    expect(listed("GRID ROOKIE")).toBe("GRID ROOKIE, unlocked");
+    expect(listed("GRID RUNNER")).toBe("GRID RUNNER, unlocked");
+    expect(listed("GRID MASTER")).toBe("GRID MASTER, locked");
+  });
+
+  it("RESET PROGRESS takes no achievement back", () => {
+    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({ easy: 3, normal: 0, hard: 0 }));
+    render(<App />);
+    click("PROGRESS");
+    click("RESET PROGRESS");
+    click("YES");
+    click("BACK");
+
+    click("ACHIEVEMENTS");
+    expect(listed("GRID ROOKIE")).toBe("GRID ROOKIE, unlocked");
+    expect(saved()!.unlocked).toEqual(["clearEasy"]);
+  });
+
+  it("the menu shows achievements unlocked in another tab, without a reload", () => {
+    render(<App />);
+    click("ACHIEVEMENTS");
+    expect(listed("BIG BANG")).toBe("BIG BANG, locked");
+
+    seed({ kills: 100, unlocked: ["kills10", "kills25", "kills50", "kills100"] });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key: ACHIEVEMENTS_STORAGE_KEY }));
+    });
+    expect(listed("BIG BANG")).toBe("BIG BANG, unlocked");
+    expect(toast()).toBeNull(); // unlocked over there, not here
   });
 });
 
