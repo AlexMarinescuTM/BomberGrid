@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { COLS, CRATE_CHANCE, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
 import type { CellType, Pos } from "../src/bomberman.types";
-import { chooseDoorTile, makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
+import { MAX_ENEMIES, chooseDoorTile, enemySpawnPoints, makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
 import type { EnemyKind } from "../src/enemyKinds";
-import { GRID_SIZES } from "../src/gameSettings";
+import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES, GRID_SIZE_IDS } from "../src/gameSettings";
 
 /** `n` enemies of one kind -- for the tests that are only about spawn spots. */
 const slimes = (n: number): EnemyKind[] => Array<EnemyKind>(n).fill("slime");
+const at = (p: Pos) => `${p.x},${p.y}`;
 
 // The three enemy spawn corners plus the player's, each with its own 3-cell
 // clear pocket -- these must never be blocked by a randomly placed crate.
@@ -21,18 +22,18 @@ describe("makeGrid: how many crates", () => {
   const crates = (g: CellType[][]) => g.flat().filter((c) => c === "brick").length;
 
   it("puts a crate on a free tile when its roll is under the chance, and only then", () => {
-    const free = crates(makeGrid(COLS, ROWS, 0.5, () => 0.49)); // every free tile gets one
+    const free = crates(makeGrid(COLS, ROWS, 0.5, 3, () => 0.49)); // every free tile gets one
     expect(free).toBeGreaterThan(1);
     // no roll under the chance: only the one crate every board is guaranteed
-    expect(crates(makeGrid(COLS, ROWS, 0.5, () => 0.5))).toBe(1);
+    expect(crates(makeGrid(COLS, ROWS, 0.5, 3, () => 0.5))).toBe(1);
     // and a higher chance takes the same roll the other way
-    expect(crates(makeGrid(COLS, ROWS, 0.6, () => 0.5))).toBe(free);
+    expect(crates(makeGrid(COLS, ROWS, 0.6, 3, () => 0.5))).toBe(free);
   });
 
   it("defaults to the original density", () => {
     const under = CRATE_CHANCE - 0.001;
-    expect(crates(makeGrid(COLS, ROWS, undefined, () => under))).toBeGreaterThan(1);
-    expect(crates(makeGrid(COLS, ROWS, undefined, () => CRATE_CHANCE))).toBe(1);
+    expect(crates(makeGrid(COLS, ROWS, undefined, 3, () => under))).toBeGreaterThan(1);
+    expect(crates(makeGrid(COLS, ROWS, undefined, 3, () => CRATE_CHANCE))).toBe(1);
   });
 
   it("always has at least one crate, for the exit door to hide under", () => {
@@ -51,7 +52,7 @@ describe("makeGrid: how many crates", () => {
         let i = 0;
         const roll = () => (i++ * 0.6180339887) % 1;
         let sum = 0;
-        for (let b = 0; b < 200; b++) sum += crates(makeGrid(cols, rows, chance, roll));
+        for (let b = 0; b < 200; b++) sum += crates(makeGrid(cols, rows, chance, 3, roll));
         return sum;
       };
       expect(Math.abs(total(crateChance) / total(CRATE_CHANCE) - 0.7)).toBeLessThan(0.01);
@@ -233,26 +234,128 @@ describe("makeEnemies", () => {
     expect(a).toEqual(b);
   });
 
-  it("spawns a fourth enemy at the board's centre when asked for one", () => {
-    const g = makeGrid();
-    const four = makeEnemies(g, slimes(4));
-    expect(four).toHaveLength(4);
-    // sits on genuinely open floor like every other spawn -- nearestEmptyCell
-    // covers it landing on a wall pillar or a crate at the exact centre tile
-    for (const e of four) expect(g[e.y][e.x]).toBe("empty");
+  it("spawns up to eight, one on each spawn point, when the board was built for them", () => {
+    for (let i = 0; i < 50; i++) {
+      const g = makeGrid(COLS, ROWS, CRATE_CHANCE, MAX_ENEMIES);
+      const all = makeEnemies(g, slimes(MAX_ENEMIES));
+      expect(all.map(at)).toEqual(enemySpawnPoints(COLS, ROWS).map(at)); // exactly there, never nudged
+      for (const e of all) expect(g[e.y][e.x]).toBe("empty");
+    }
+  });
+
+  it("never spawns more than there are spawn points", () => {
+    expect(makeEnemies(makeGrid(COLS, ROWS, CRATE_CHANCE, MAX_ENEMIES), slimes(MAX_ENEMIES + 2))).toHaveLength(MAX_ENEMIES);
+  });
+
+  it("still finds open floor for a spawn point a board didn't keep clear", () => {
+    // built for three enemies, with a crate on every tile it could have one,
+    // then asked for eight: the five extra spawn points are under crates
+    const g = makeGrid(COLS, ROWS, 1, 3, () => 0);
+    for (const e of makeEnemies(g, slimes(MAX_ENEMIES))) expect(g[e.y][e.x]).toBe("empty");
   });
 
   it("drops enemies from the end of the list first as the list gets shorter", () => {
-    const g = makeGrid();
-    const three = makeEnemies(g, slimes(3)).map((e) => `${e.x},${e.y}`);
-    const two = makeEnemies(g, slimes(2)).map((e) => `${e.x},${e.y}`);
-    const one = makeEnemies(g, slimes(1)).map((e) => `${e.x},${e.y}`);
-    expect(two).toEqual(three.slice(0, 2));
-    expect(one).toEqual(three.slice(0, 1));
+    const g = makeGrid(COLS, ROWS, CRATE_CHANCE, MAX_ENEMIES);
+    const eight = makeEnemies(g, slimes(8)).map(at);
+    for (let n = 0; n < 8; n++) expect(makeEnemies(g, slimes(n)).map(at)).toEqual(eight.slice(0, n));
   });
 
   it("spawns nothing when asked for zero", () => {
     expect(makeEnemies(makeGrid(), slimes(0))).toEqual([]);
+  });
+});
+
+describe("enemySpawnPoints: where enemies start", () => {
+  const SIZES = [[11, 9], [13, 11], [17, 13]] as const;
+  const steps = (p: Pos) => Math.abs(p.x - PLAYER_SPAWN.x) + Math.abs(p.y - PLAYER_SPAWN.y);
+
+  it("fills the far corners first, then the centre, then the edges (right, bottom, top, left)", () => {
+    expect(enemySpawnPoints(13, 11)).toEqual([
+      { x: 11, y: 1 }, // top-right
+      { x: 1, y: 9 }, // bottom-left
+      { x: 11, y: 9 }, // bottom-right
+      { x: 7, y: 5 }, // centre (column 6 is pillars, so one further from the player)
+      { x: 11, y: 5 }, // right edge
+      { x: 7, y: 9 }, // bottom edge
+      { x: 7, y: 1 }, // top edge
+      { x: 1, y: 5 }, // left edge
+    ]);
+  });
+
+  it("gives eight different tiles on every board, each a crossing of two corridors, never the player's", () => {
+    for (const [cols, rows] of SIZES) {
+      const points = enemySpawnPoints(cols, rows);
+      expect(points).toHaveLength(MAX_ENEMIES);
+      expect(new Set(points.map(at)).size).toBe(MAX_ENEMIES);
+      const bare = makeGrid(cols, rows, 0); // just the walls (and the one crate every board gets)
+      for (const p of points) {
+        expect(p.x % 2).toBe(1);
+        expect(p.y % 2).toBe(1);
+        expect(bare[p.y][p.x]).not.toBe("wall");
+        expect(at(p)).not.toBe(at(PLAYER_SPAWN));
+      }
+    }
+  });
+
+  it("keeps every enemy the game spawns at least 6 steps from the player, as the small board's corner always was", () => {
+    for (const size of GRID_SIZE_IDS) {
+      const { cols, rows } = GRID_SIZES[size];
+      for (const difficulty of DIFFICULTY_IDS) {
+        const n = DIFFICULTIES[difficulty].enemies[size].length;
+        for (const p of enemySpawnPoints(cols, rows).slice(0, n)) expect(steps(p)).toBeGreaterThanOrEqual(6);
+      }
+    }
+  });
+});
+
+describe("makeGrid: spawn pockets for every enemy", () => {
+  /** A board with a crate on every tile that may have one: whatever is left open was kept clear. */
+  const packed = (cols: number, rows: number, enemyCount: number) => makeGrid(cols, rows, 1, enemyCount, () => 0);
+  const open = (g: CellType[][], p: Pos) => g[p.y][p.x] === "empty";
+  const plus = (p: Pos): Pos[] => [p, { x: p.x + 1, y: p.y }, { x: p.x - 1, y: p.y }, { x: p.x, y: p.y + 1 }, { x: p.x, y: p.y - 1 }];
+
+  it("keeps each spawn point in use clear, with every tile beside it", () => {
+    const g = packed(COLS, ROWS, MAX_ENEMIES);
+    const [, , , centre, right] = enemySpawnPoints(COLS, ROWS);
+    for (const p of plus(centre)) expect(open(g, p)).toBe(true); // out on the board: the tile and all four sides
+    // on an edge: the tile and the three sides that aren't the wall
+    expect([right, { x: right.x - 1, y: right.y }, { x: right.x, y: right.y - 1 }, { x: right.x, y: right.y + 1 }].every((p) => open(g, p))).toBe(true);
+  });
+
+  it("only keeps clear the spawn points the round will use, so smaller lineups keep their crates", () => {
+    const points = enemySpawnPoints(COLS, ROWS);
+    for (let n = 3; n <= MAX_ENEMIES; n++) {
+      const g = packed(COLS, ROWS, n);
+      points.forEach((p, i) => expect(open(g, p)).toBe(i < n));
+    }
+    // fewer than three still keeps all three corners clear, as it always has
+    const two = packed(COLS, ROWS, 2);
+    expect(points.slice(0, 3).every((p) => open(two, p))).toBe(true);
+    expect(open(two, points[3])).toBe(false);
+  });
+
+  it("builds the same boards as before for three enemies or fewer", () => {
+    // the original clear zones: the player's corner and the three enemy corners
+    for (const n of [0, 1, 2, 3]) {
+      const g = packed(COLS, ROWS, n);
+      const cleared = g.flatMap((row, y) => row.map((c, x) => (c === "empty" ? `${x},${y}` : null))).filter(Boolean);
+      expect(cleared.sort()).toEqual(SPAWN_POCKETS.map(at).sort());
+    }
+  });
+
+  it("never covers a spawn point in use, on any board the game builds", () => {
+    for (const size of GRID_SIZE_IDS) {
+      const { cols, rows, crateChance } = GRID_SIZES[size];
+      for (const difficulty of DIFFICULTY_IDS) {
+        const kinds = DIFFICULTIES[difficulty].enemies[size];
+        for (let i = 0; i < 40; i++) {
+          const g = makeGrid(cols, rows, crateChance, kinds.length);
+          const enemies = makeEnemies(g, kinds);
+          expect(enemies.map(at)).toEqual(enemySpawnPoints(cols, rows).slice(0, kinds.length).map(at));
+          for (const e of enemies) expect(open(g, e)).toBe(true);
+        }
+      }
+    }
   });
 });
 

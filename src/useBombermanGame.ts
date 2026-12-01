@@ -83,20 +83,24 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // them once via a ref is enough; no need to react to `settings` changing.
   const gridConfig = GRID_SIZES[settings.gridSize];
   const difficulty = DIFFICULTIES[settings.difficulty];
+  // The enemies every stage starts with: the difficulty's lineup for this board.
+  const enemyLineup = difficulty.enemies[settings.gridSize];
   // Particles are positioned in board pixels, so they need the same tile size
   // the board is drawn at -- which depends on the grid, since the window it has
   // to fit into does not change. See layout.ts.
   const cell = cellSizeFor(settings.gridSize);
 
   const initialGridRef = useRef<CellType[][] | null>(null);
-  if (!initialGridRef.current) initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance);
+  if (!initialGridRef.current) {
+    initialGridRef.current = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance, enemyLineup.length);
+  }
   const [grid, setGrid] = useState<CellType[][]>(initialGridRef.current);
   // The crate the exit door hides under, fixed for the round (restart picks a
   // new one). Hidden while that crate stands -- see "the exit door" below.
   const [door, setDoor] = useState<Pos | null>(() => chooseDoorTile(grid));
   const [player, setPlayer] = useState<Pos>(PLAYER_SPAWN);
   const [enemies, setEnemies] = useState<Enemy[]>(() =>
-    armEnemies(makeEnemies(initialGridRef.current!, difficulty.enemies), Date.now(), difficulty.enemyMoveMs)
+    armEnemies(makeEnemies(initialGridRef.current!, enemyLineup), Date.now(), difficulty.enemyMoveMs)
   );
   const [bombs, setBombs] = useState<Bomb[]>([]);
   // How many bombs may be on the board at once -- a limit, not ammo. Nothing is
@@ -1030,12 +1034,13 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
 
   /**
    * Starts stage `n` from scratch: a new board with a new door, the
-   * difficulty's enemies, full lives and one bomb. Every stage starts fresh,
+   * difficulty's lineup for this board, full lives and one bomb. Every stage starts fresh,
    * so this is all a stage change does beyond the stage number itself.
    */
   const startStage = useCallback((n: number) => {
-    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance); // fresh procedural board every round
-    const newEnemies = armEnemies(makeEnemies(newGrid, difficulty.enemies), Date.now(), difficulty.enemyMoveMs);
+    // fresh procedural board every round
+    const newGrid = makeGrid(gridConfig.cols, gridConfig.rows, gridConfig.crateChance, enemyLineup.length);
+    const newEnemies = armEnemies(makeEnemies(newGrid, enemyLineup), Date.now(), difficulty.enemyMoveMs);
     const newDoor = chooseDoorTile(newGrid); // the door hides somewhere new each round
 
     // Every ref is re-pointed synchronously, not just left to the next render.
@@ -1087,7 +1092,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     setRoundKey((k) => k + 1);
     setStage(n);
     setStatus("playing");
-  }, [gridConfig, difficulty]);
+  }, [gridConfig, difficulty, enemyLineup]);
 
   /** PLAY AGAIN: the difficulty over from stage 1, after a game over or after the last stage. */
   const restart = useCallback(() => startStage(1), [startStage]);

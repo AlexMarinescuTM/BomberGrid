@@ -107,8 +107,8 @@ describe("menu -> game -> menu", () => {
     click("PLAY");
 
     expect(onMenu()).toBe(false);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance, DIFFICULTIES.normal.enemies.medium.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies.medium);
   });
 
   it("starts the game with the grid size and difficulty picked in the menu", () => {
@@ -122,8 +122,8 @@ describe("menu -> game -> menu", () => {
 
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.hard.enemies.large.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies.large);
   });
 
   it("quitting a round goes back to the menu, with the settings still as they were picked", () => {
@@ -172,8 +172,8 @@ describe("menu -> game -> menu", () => {
     });
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.easy.enemies.large.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies.large);
   });
 
   it("the SOUND setting is still as it was left after a round", () => {

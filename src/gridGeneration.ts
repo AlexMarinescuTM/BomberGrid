@@ -1,7 +1,57 @@
-import { COLS, CRATE_CHANCE, ROWS } from "./bomberman.types";
+import { COLS, CRATE_CHANCE, PLAYER_SPAWN, ROWS } from "./bomberman.types";
 import type { CellType, Pos, Enemy } from "./bomberman.types";
 import type { EnemyKind } from "./enemyKinds";
 import { pickRandom } from "./randomPick";
+
+/**
+ * Where enemies start, in the order they're filled: the three corners away
+ * from the player, then the centre, then the middle of each edge, far edges
+ * first. A lineup of n enemies takes the first n.
+ *
+ * Every point is a crossing of two corridors (odd x and odd y), so an enemy has
+ * a way out in every direction the board allows. On boards whose middle row or
+ * column is a row of pillars, the middle is nudged one tile further from the
+ * player. Sized off the board it's given, so it works for any odd-sized board.
+ *
+ * The order keeps enemies away from the player: the closest point a game
+ * lineup reaches is 6 steps away on every board (the small board's bottom-left
+ * corner, the medium board's top edge, the large board's left edge), as close
+ * as the small board's corner always was. A test holds every lineup to that.
+ */
+export function enemySpawnPoints(cols: number, rows: number): Pos[] {
+  const awayFromPlayer = (v: number) => (v % 2 === 0 ? v + 1 : v);
+  const midX = awayFromPlayer(Math.floor(cols / 2));
+  const midY = awayFromPlayer(Math.floor(rows / 2));
+  return [
+    { x: cols - 2, y: 1 }, // top-right
+    { x: 1, y: rows - 2 }, // bottom-left
+    { x: cols - 2, y: rows - 2 }, // bottom-right
+    { x: midX, y: midY }, // centre
+    { x: cols - 2, y: midY }, // right edge
+    { x: midX, y: rows - 2 }, // bottom edge
+    { x: midX, y: 1 }, // top edge
+    { x: 1, y: midY }, // left edge
+  ];
+}
+
+/** The most enemies a round can have: one per spawn point. */
+export const MAX_ENEMIES = enemySpawnPoints(COLS, ROWS).length;
+
+/**
+ * A spawn pocket: the spawn tile and every open tile beside it, kept free of
+ * crates so whoever starts there isn't boxed in. For a corner that's the tile
+ * and its two neighbours along the walls; out on the board, the tile and up to
+ * four. Read off the bare layout, before any crate is placed.
+ */
+function spawnPocket(grid: readonly CellType[][], p: Pos): Pos[] {
+  const sides = [
+    { x: p.x + 1, y: p.y },
+    { x: p.x - 1, y: p.y },
+    { x: p.x, y: p.y + 1 },
+    { x: p.x, y: p.y - 1 },
+  ];
+  return [p, ...sides.filter((s) => grid[s.y]?.[s.x] === "empty")];
+}
 
 /**
  * Builds a procedurally generated board of the given size.
@@ -13,11 +63,16 @@ import { pickRandom } from "./randomPick";
  * small board's original density -- so `makeGrid()` is a medium-sized board
  * with *more* crates than the game puts on one. `roll` is injectable so a test
  * can decide exactly which tiles get one.
+ *
+ * `enemyCount` is how many enemies the round will spawn, so their spawn
+ * pockets stay clear (see enemySpawnPoints). The three corners are always
+ * kept clear, however few enemies there are, as they always have been.
  */
 export function makeGrid(
   cols: number = COLS,
   rows: number = ROWS,
   crateChance: number = CRATE_CHANCE,
+  enemyCount: number = 3,
   roll: () => number = Math.random
 ): CellType[][] {
   const grid: CellType[][] = [];
@@ -34,13 +89,9 @@ export function makeGrid(
     }
     grid.push(row);
   }
-  // scatter bricks, but keep the player's and every enemy's spawn corner clear
-  const clearZones: Pos[] = [
-    { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 },
-    { x: cols - 2, y: rows - 2 }, { x: cols - 3, y: rows - 2 }, { x: cols - 2, y: rows - 3 },
-    { x: cols - 2, y: 1 }, { x: cols - 3, y: 1 }, { x: cols - 2, y: 2 },
-    { x: 1, y: rows - 2 }, { x: 2, y: rows - 2 }, { x: 1, y: rows - 3 },
-  ];
+  // scatter bricks, but keep the player's and every enemy's spawn pocket clear
+  const spawns = [PLAYER_SPAWN, ...enemySpawnPoints(cols, rows).slice(0, Math.max(3, enemyCount))];
+  const clearZones: Pos[] = spawns.flatMap((p) => spawnPocket(grid, p));
   const eligible: Pos[] = [];
   let crates = 0;
   for (let y = 1; y < rows - 1; y++) {
@@ -104,15 +155,15 @@ export function nearestEmptyCell(grid: CellType[][], from: Pos): Pos {
 }
 
 /**
- * Spawns up to four enemies at fixed points around the board: the three
- * original corners (top-right, bottom-left, bottom-right -- top-left is
- * always the player's), plus the centre for a difficulty that wants a fourth.
- * One enemy per entry in `kinds`, in that order, so fewer than three just
- * takes the first spots -- "easy" drops the bottom-right enemy rather than
- * picking arbitrarily.
+ * Spawns up to MAX_ENEMIES enemies at the board's spawn points
+ * (enemySpawnPoints): the three corners away from the player first (top-left
+ * is always the player's), then the centre and the edges. One enemy per entry
+ * in `kinds`, in that order, so a shorter lineup just takes the first spots.
  *
  * Sized off `grid` itself rather than the fixed COLS/ROWS constants, so it
  * works for whatever board dimensions `makeGrid` was actually called with.
+ * nearestEmptyCell is a safety net for a board built without this lineup's
+ * pockets cleared; the game never builds one.
  *
  * Their step clocks start unset (0); the game arms them against the real
  * clock when the round starts -- see armEnemies in useBombermanGame.
@@ -123,12 +174,7 @@ export function makeEnemies(
 ): Enemy[] {
   const cols = grid[0]?.length ?? COLS;
   const rows = grid.length || ROWS;
-  const spots = [
-    { x: cols - 2, y: 1 },
-    { x: 1, y: rows - 2 },
-    { x: cols - 2, y: rows - 2 },
-    { x: Math.floor(cols / 2), y: Math.floor(rows / 2) },
-  ].slice(0, kinds.length);
+  const spots = enemySpawnPoints(cols, rows).slice(0, kinds.length);
 
   return spots.map((p, i) => {
     const safe = nearestEmptyCell(grid, p);
