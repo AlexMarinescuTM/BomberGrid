@@ -26,6 +26,7 @@ import { chooseDoorTile, makeEnemies, makeGrid } from "./gridGeneration";
 import { chooseCrateDrops } from "./bombPickups";
 import {
   CRATE_BREAK_MS,
+  crateBreakExtras,
   crateDebrisSpec,
   crateVariantFor,
 } from "./crateBreaks";
@@ -494,6 +495,16 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
             rotation: 0,
           });
         }
+        // and the flourish every crate gets: splinters and embers (the pop and
+        // the shockwave ring are drawn with its shards, from its crateBreak)
+        newParticles.push(
+          ...crateBreakExtras({
+            x: cx,
+            y: cy,
+            delay: c.delay,
+            nextId: () => (idCounter.current += 1),
+          })
+        );
       }
     });
     const particleIds = new Set(newParticles.map((p) => p.id));
