@@ -9,7 +9,8 @@ import { pickRandom } from "./randomPick";
 // Independently of anything dropped by crates or enemies, a single power-up
 // wanders the board on a fixed clock: one appears ten seconds into the round,
 // and every ten seconds after that it vanishes and a different one turns up
-// somewhere else. Exactly one is ever in play at a time.
+// somewhere else. Exactly one is ever in play at a time. (Ten seconds is
+// normal's clock; the difficulty's roamingEveryMs sets it: 8s easy, 15s hard.)
 //
 // It can only sit on open floor -- never inside a wall or a crate -- and never
 // on a tile something else already occupies, since a tile holds one thing.
@@ -18,6 +19,7 @@ import { pickRandom } from "./randomPick";
 /**
  * How long each roaming power-up stays put before it is replaced, and equally
  * the delay before the first one appears, so a round opens with a clean board.
+ * Normal's value: each difficulty sets its own (roamingEveryMs).
  */
 export const ROAMING_POWERUP_MS = 10000;
 

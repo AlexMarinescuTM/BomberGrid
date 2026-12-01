@@ -1,4 +1,5 @@
-import type { Enemy, Pos } from "./bomberman.types";
+import { computeBlast } from "./blast";
+import type { Bomb, CellType, Enemy, Pos } from "./bomberman.types";
 import { pickRandom } from "./randomPick";
 
 export type Dir = { dx: number; dy: number };
@@ -20,17 +21,17 @@ export const ENEMY_STRAIGHT_BIAS = 0.7;
 const sameDir = (a: Dir, b: Dir) => a.dx === b.dx && a.dy === b.dy;
 
 /**
- * Breadth-first search for the first step of the shortest route to `target`,
- * looking no further than `maxDepth` tiles. Returns null when the target is out
- * of range or unreachable.
+ * Breadth-first search for the first step of the shortest route to the nearest
+ * tile `isGoal` accepts, looking no further than `maxDepth` tiles. Returns null
+ * when `from` already is one, or none is in range or reachable.
  */
-export function firstStepToward(
+export function firstStepWhere(
   from: Pos,
-  target: Pos,
+  isGoal: (x: number, y: number) => boolean,
   isOpen: (x: number, y: number) => boolean,
   maxDepth: number
 ): Dir | null {
-  if (from.x === target.x && from.y === target.y) return null;
+  if (isGoal(from.x, from.y)) return null;
 
   const seen = new Set<string>([`${from.x},${from.y}`]);
   let frontier: { x: number; y: number; first: Dir }[] = [];
@@ -39,7 +40,7 @@ export function firstStepToward(
     const nx = from.x + d.dx;
     const ny = from.y + d.dy;
     if (!isOpen(nx, ny)) continue;
-    if (nx === target.x && ny === target.y) return d;
+    if (isGoal(nx, ny)) return d;
     seen.add(`${nx},${ny}`);
     frontier.push({ x: nx, y: ny, first: d });
   }
@@ -54,7 +55,7 @@ export function firstStepToward(
         if (seen.has(key)) continue;
         if (!isOpen(nx, ny)) continue;
         seen.add(key);
-        if (nx === target.x && ny === target.y) return node.first;
+        if (isGoal(nx, ny)) return node.first;
         next.push({ x: nx, y: ny, first: node.first });
       }
     }
@@ -65,22 +66,79 @@ export function firstStepToward(
 }
 
 /**
+ * Breadth-first search for the first step of the shortest route to `target`,
+ * looking no further than `maxDepth` tiles. Returns null when the target is out
+ * of range or unreachable.
+ */
+export function firstStepToward(
+  from: Pos,
+  target: Pos,
+  isOpen: (x: number, y: number) => boolean,
+  maxDepth: number
+): Dir | null {
+  return firstStepWhere(from, (x, y) => x === target.x && y === target.y, isOpen, maxDepth);
+}
+
+// ---------------------------------------------------------------------------
+// Dodging. When a bomb is laid, each enemy rolls once, against the difficulty's
+// dodgeChance, for whether it sees that bomb coming; the ones that do are kept
+// on the bomb (noticedBy). For as long as the bomb is ticking, an enemy that
+// saw it keeps out of its blast: it won't step into it, and if it is already
+// standing in it, it heads for the nearest tile clear of it. An enemy that
+// didn't see it walks about as if it weren't there, the way every enemy did
+// before dodging existed.
+// ---------------------------------------------------------------------------
+
+/** The ids of the living enemies that see a newly laid bomb coming. */
+export function rollNoticers(
+  enemies: readonly Enemy[],
+  dodgeChance: number,
+  roll: () => number = Math.random
+): number[] {
+  // nothing to roll at 0: nobody ever sees it, and no dice are thrown
+  if (dodgeChance <= 0) return [];
+  return enemies.filter((en) => en.state === "alive" && roll() < dodgeChance).map((en) => en.id);
+}
+
+/**
+ * Whether a tile is in the blast of any bomb this enemy saw laid, at the blast
+ * size the player's bombs have right now. Asked when the enemy picks a step.
+ */
+export function seenDanger(
+  grid: readonly CellType[][],
+  bombs: readonly Bomb[],
+  enemyId: number,
+  shape: { range: number; crates: number }
+): (x: number, y: number) => boolean {
+  const tiles = new Set<string>();
+  for (const b of bombs) {
+    if (!b.noticedBy.includes(enemyId)) continue;
+    for (const c of computeBlast(grid, b.x, b.y, shape.range, shape.crates).cells) tiles.add(`${c.x},${c.y}`);
+  }
+  return (x, y) => tiles.has(`${x},${y}`);
+}
+
+/**
  * Picks an enemy's next step.
  *
- * Three rules, in order:
- *  1. It never stands still -- if any neighbouring tile is open it takes one, so
- *     movement stays continuous.
+ * The rules, in order:
+ *  0. Only for an enemy that saw a bomb laid (`danger`, see "Dodging" above):
+ *     standing in its blast, it heads for the nearest tile clear of it; clear
+ *     of it, it never steps into it, and waits rather than do so.
+ *  1. Otherwise it never stands still -- if any neighbouring tile is open it
+ *     takes one, so movement stays continuous.
  *  2. A quarter of the time it paths toward the player instead of wandering.
  *  3. Otherwise it prefers to keep going straight and avoids doubling back,
  *     which reads as purposeful patrolling rather than random jitter.
  *
- * Returns null only when the enemy is genuinely walled in.
+ * Returns null when the enemy is walled in, or waiting out a blast.
  */
 export function chooseEnemyMove({
   pos,
   facing,
   target,
   isOpen,
+  danger = () => false,
   chaseChance = ENEMY_CHASE_CHANCE,
   sight = ENEMY_SIGHT,
   straightBias = ENEMY_STRAIGHT_BIAS,
@@ -90,17 +148,32 @@ export function chooseEnemyMove({
   facing: Dir | null;
   target: Pos;
   isOpen: (x: number, y: number) => boolean;
+  /** Tiles in the blast of a bomb this enemy saw laid; none by default. */
+  danger?: (x: number, y: number) => boolean;
   chaseChance?: number;
   sight?: number;
   straightBias?: number;
   roll?: () => number;
 }): Dir | null {
-  const options = DIRS.filter((d) => isOpen(pos.x + d.dx, pos.y + d.dy));
+  let options = DIRS.filter((d) => isOpen(pos.x + d.dx, pos.y + d.dy));
   if (options.length === 0) return null; // boxed in
+
+  // 0. dodge
+  let walkable = isOpen;
+  if (danger(pos.x, pos.y)) {
+    // the shortest way out, even if it runs through more of the blast
+    const escape = firstStepWhere(pos, (x, y) => !danger(x, y), isOpen, sight);
+    if (escape) return escape;
+    // no way out in reach: it carries on as if it hadn't seen the bomb
+  } else {
+    walkable = (x, y) => isOpen(x, y) && !danger(x, y);
+    options = options.filter((d) => walkable(pos.x + d.dx, pos.y + d.dy));
+    if (options.length === 0) return null; // every way on is into the blast: wait
+  }
 
   // 1. hunt
   if (roll() < chaseChance) {
-    const step = firstStepToward(pos, target, isOpen, sight);
+    const step = firstStepToward(pos, target, walkable, sight);
     if (step && options.some((d) => sameDir(d, step))) return step;
   }
 

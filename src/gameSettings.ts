@@ -1,38 +1,22 @@
-import { CRATE_CHANCE } from "./bomberman.types";
+import { CRATE_CHANCE, CRATE_DROP_CHANCE, RESPAWN_INVULN_MS } from "./bomberman.types";
 import { ENEMY_KIND_IDS } from "./enemyKinds";
 import type { EnemyKind } from "./enemyKinds";
+import { POWERUP_MS } from "./powerUps";
+import { ROAMING_POWERUP_MS } from "./roamingPowerUps";
 
 // ---------------------------------------------------------------------------
-// Menu-selectable settings: how big the board is, and how dangerous the
-// enemies are. Chosen before a round starts and held fixed for its duration --
-// changing either means returning to the menu, not a mid-round toggle.
+// Menu-selectable settings: how big the board is, and how dangerous the round
+// is. Chosen before a round starts and held fixed for its duration -- changing
+// either means returning to the menu, not a mid-round toggle.
+//
+// The board decides which enemies come (GRID_SIZES' lineups, the same on every
+// difficulty); the difficulty decides how dangerous they are and how much help
+// the player gets (DIFFICULTIES). The owner asked for that split: difficulty
+// comes from the setting, not from which enemy types turn up.
 // ---------------------------------------------------------------------------
 
 export type GridSizeId = "small" | "medium" | "large";
 export type DifficultyId = "easy" | "normal" | "hard";
-
-export type GridSizeConfig = {
-  label: string;
-  cols: number;
-  rows: number;
-  /** Odds each free tile starts the round as a crate. */
-  crateChance: number;
-};
-
-/** The medium and large boards scatter 30% fewer crates than the small one, at the owner's request. */
-const FEWER_CRATES = 0.7;
-
-/**
- * The screen is a fixed size, so it is the tiles that give: a bigger grid is
- * drawn with smaller ones in the same window. See cellSizeFor in layout.ts.
- */
-export const GRID_SIZES: Record<GridSizeId, GridSizeConfig> = {
-  small: { label: "SMALL", cols: 11, rows: 9, crateChance: CRATE_CHANCE },
-  medium: { label: "MEDIUM", cols: 13, rows: 11, crateChance: CRATE_CHANCE * FEWER_CRATES },
-  large: { label: "LARGE", cols: 17, rows: 13, crateChance: CRATE_CHANCE * FEWER_CRATES },
-};
-
-export const GRID_SIZE_IDS: readonly GridSizeId[] = ["small", "medium", "large"];
 
 /**
  * A lineup in spawn order, from how many of each type. The types are dealt out
@@ -54,15 +38,53 @@ export function lineup(counts: Partial<Record<EnemyKind, number>>): EnemyKind[] 
   return out;
 }
 
+export type GridSizeConfig = {
+  label: string;
+  cols: number;
+  rows: number;
+  /** Odds each free tile starts the round as a crate. */
+  crateChance: number;
+  /**
+   * The enemies that spawn, on every difficulty, one per spawn point in order
+   * (the far corners, the centre, then the edges -- see enemySpawnPoints), so
+   * its length is the enemy count. At most MAX_ENEMIES (8), one per spawn
+   * point. Bigger boards get more, at the owner's request.
+   */
+  enemies: readonly EnemyKind[];
+};
+
+/** The medium and large boards scatter 30% fewer crates than the small one, at the owner's request. */
+const FEWER_CRATES = 0.7;
+
+/**
+ * The screen is a fixed size, so it is the tiles that give: a bigger grid is
+ * drawn with smaller ones in the same window. See cellSizeFor in layout.ts.
+ *
+ * The lineups are the owner's table (what normal and hard used to share, now
+ * every difficulty's).
+ */
+export const GRID_SIZES: Record<GridSizeId, GridSizeConfig> = {
+  small: { label: "SMALL", cols: 11, rows: 9, crateChance: CRATE_CHANCE, enemies: lineup({ slime: 1, imp: 1, ghost: 1 }) },
+  medium: {
+    label: "MEDIUM",
+    cols: 13,
+    rows: 11,
+    crateChance: CRATE_CHANCE * FEWER_CRATES,
+    enemies: lineup({ slime: 3, imp: 2, ghost: 2 }),
+  },
+  large: {
+    label: "LARGE",
+    cols: 17,
+    rows: 13,
+    crateChance: CRATE_CHANCE * FEWER_CRATES,
+    enemies: lineup({ slime: 3, imp: 3, ghost: 2 }),
+  },
+};
+
+export const GRID_SIZE_IDS: readonly GridSizeId[] = ["small", "medium", "large"];
+
 export type DifficultyConfig = {
   label: string;
-  /**
-   * The enemies that spawn on each grid size, one per spawn point in order
-   * (the far corners, the centre, then the edges -- see enemySpawnPoints), so
-   * a lineup's length is its enemy count. At most MAX_ENEMIES (8), one per
-   * spawn point. Bigger boards get more, at the owner's request.
-   */
-  enemies: Record<GridSizeId, readonly EnemyKind[]>;
   /**
    * How long one step takes a Type 1 enemy; lower is faster. The other types
    * are scaled from it (see enemyKinds.ts), so it sets the pace for them all.
@@ -73,6 +95,21 @@ export type DifficultyConfig = {
    * smarter types add to it.
    */
   chaseChance: number;
+  /**
+   * Odds each enemy sees a bomb coming when it is laid, and keeps out of its
+   * blast until it goes off (see "Dodging" in enemyAI.ts). Rolled once per
+   * enemy per bomb.
+   *
+   * Hard is 1 in 2 rather than every time. A regular blast reaches one tile,
+   * so getting clear takes one step, and a simulation of enemies that always
+   * dodge (the game's own boards, moves and blasts) never once caught a ghost
+   * with a bomb laid beside it in 6,000 tries -- and the door only opens once
+   * every enemy is dead. Making them notice later didn't help: even noticing
+   * with 300ms of the fuse left, one step is enough. At 1 in 2 a bomb beside a
+   * slime on hard catches it 28% of the time instead of 41%, and a ghost about
+   * half as often as before.
+   */
+  dodgeChance: number;
   /**
    * Starting (and restart) life total. Never above MAX_LIVES: the HUD draws
    * exactly that many hearts and a heart pickup only tops up to it, so a life
@@ -103,6 +140,21 @@ export type DifficultyConfig = {
    * and a test holds every difficulty to that range.
    */
   shieldDropFactor: number;
+  /**
+   * Odds a destroyed crate leaves anything behind (while bomb capacity can
+   * still rise): one roll per crate, split evenly between a bomb pickup and a
+   * power-up -- see chooseCrateDrops. At most 1: it is a single roll.
+   */
+  crateDropChance: number;
+  /** How long a collected power-up lasts. Its time on the floor is POWERUP_MS on every difficulty. */
+  powerUpMs: number;
+  /** How long the player can't be hurt after respawning from a death. */
+  respawnGraceMs: number;
+  /**
+   * How often the roaming power-up moves on: the wait before the first one,
+   * and how long each one stays before the next replaces it.
+   */
+  roamingEveryMs: number;
 };
 
 /**
@@ -112,50 +164,51 @@ export type DifficultyConfig = {
  * than as a fair loss. Hard is left at its original pace deliberately -- that
  * reflex is the point there.
  *
- * The lineups are the owner's table, by difficulty and grid size: the bigger
- * the board, the more enemies.
+ * Normal keeps the game as it was before the difficulty took over from the
+ * enemy types: the crate drops, power-up time, respawn grace and roaming
+ * power-up are at their old fixed values there, and only the occasional dodge
+ * is new. Easy and hard move away from it both ways: how dangerous the enemies
+ * are, and how much help the player gets.
  */
 export const DIFFICULTIES: Record<DifficultyId, DifficultyConfig> = {
   easy: {
     label: "EASY",
-    enemies: {
-      small: lineup({ slime: 2, imp: 1 }),
-      medium: lineup({ slime: 3, imp: 2 }),
-      large: lineup({ slime: 3, imp: 3, ghost: 1 }),
-    },
     enemyMoveMs: 750,
     chaseChance: 0.15,
+    dodgeChance: 0, // they never see it coming
     lives: 3,
     heartDropChance: 0.25,
     shieldDropFactor: 0.7,
+    crateDropChance: 1 / 2,
+    powerUpMs: 40000,
+    respawnGraceMs: 4000,
+    roamingEveryMs: 8000,
   },
-  // Normal and hard share their lineups (the owner's table): hard is harder
-  // through its pace, its chase chance and one life fewer.
   normal: {
     label: "NORMAL",
-    enemies: {
-      small: lineup({ slime: 1, imp: 1, ghost: 1 }),
-      medium: lineup({ slime: 3, imp: 2, ghost: 2 }),
-      large: lineup({ slime: 3, imp: 3, ghost: 2 }),
-    },
     enemyMoveMs: 620,
     chaseChance: 0.25,
+    dodgeChance: 0.25, // now and then
     lives: 3,
     heartDropChance: 0.5,
     shieldDropFactor: 0.7,
+    crateDropChance: CRATE_DROP_CHANCE,
+    powerUpMs: POWERUP_MS,
+    respawnGraceMs: RESPAWN_INVULN_MS,
+    roamingEveryMs: ROAMING_POWERUP_MS,
   },
   hard: {
     label: "HARD",
-    enemies: {
-      small: lineup({ slime: 1, imp: 1, ghost: 1 }),
-      medium: lineup({ slime: 3, imp: 2, ghost: 2 }),
-      large: lineup({ slime: 3, imp: 3, ghost: 2 }),
-    },
     enemyMoveMs: 380,
     chaseChance: 0.4,
+    dodgeChance: 0.5, // half the time -- see dodgeChance above for why not always
     lives: 2,
     heartDropChance: 0.75,
     shieldDropFactor: 1,
+    crateDropChance: 1 / 4,
+    powerUpMs: 20000,
+    respawnGraceMs: 2000,
+    roamingEveryMs: 15000,
   },
 };
 

@@ -7,6 +7,8 @@ import {
   EXPLOSION_MS,
   MAX_BOMBS,
   MAX_LIVES,
+  PIERCE_BLAST_CRATES,
+  PIERCE_BLAST_RANGE,
   PLAYER_MOVE_MS,
   PLAYER_SPAWN,
   RESPAWN_INVULN_MS,
@@ -137,8 +139,8 @@ describe("menu-selected settings", () => {
     expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
     // these test enemies are all Type 1, so they walk at the difficulty's own pace
     expect(result.current.enemies[0].moveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance, DIFFICULTIES.normal.enemies.medium.length);
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies.medium);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance, GRID_SIZES.medium.enemies.length);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, GRID_SIZES.medium.enemies);
   });
 
   it("passes the selected grid size to makeGrid, at mount and again on restart", () => {
@@ -149,34 +151,33 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "large", difficulty: "normal" })
     );
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.normal.enemies.large.length);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, GRID_SIZES.large.enemies.length);
 
     vi.mocked(makeGrid).mockClear();
     act(() => result.current.restart());
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.normal.enemies.large.length);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, GRID_SIZES.large.enemies.length);
   });
 
-  it("passes the selected difficulty's enemy types to makeEnemies, at mount and on restart", () => {
+  // The owner's call: the difficulty decides how dangerous the enemies are,
+  // not which ones come. Every difficulty gets the board's own lineup.
+  it.each(DIFFICULTY_IDS)("spawns the board's lineup on %s too, at mount and on restart", (difficulty) => {
     const grid = testGrid([{ x: 1, y: 1 }]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
 
-    const { result } = renderHook(() =>
-      useBombermanGame({ gridSize: "medium", difficulty: "hard" })
-    );
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemies.medium);
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+    expect(makeEnemies).toHaveBeenCalledWith(grid, GRID_SIZES.medium.enemies);
 
     vi.mocked(makeEnemies).mockClear();
     act(() => result.current.restart());
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies.medium);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), GRID_SIZES.medium.enemies);
   });
 
-  it("takes the lineup for the grid size too, and builds each board with room for all of it", () => {
-    // the same difficulty on each board: a different lineup, and makeGrid told
-    // how many enemies to keep spawn pockets clear for, on every stage
+  it("takes the lineup from the grid size, and builds each board with room for all of it", () => {
+    // each board its own lineup, and makeGrid told how many enemies to keep
+    // spawn pockets clear for, on every stage
     for (const gridSize of ["small", "medium", "large"] as const) {
-      const lineup = DIFFICULTIES.easy.enemies[gridSize];
-      const { cols, rows, crateChance } = GRID_SIZES[gridSize];
+      const { cols, rows, crateChance, enemies: lineup } = GRID_SIZES[gridSize];
       vi.mocked(makeGrid).mockReset().mockReturnValue(testGrid([{ x: 1, y: 1 }]));
       vi.mocked(makeEnemies).mockReset().mockReturnValue(testEnemies());
 
@@ -190,7 +191,7 @@ describe("menu-selected settings", () => {
       unmount();
     }
     // and they really are different lineups
-    const counts = (["small", "medium", "large"] as const).map((s) => DIFFICULTIES.easy.enemies[s].length);
+    const counts = (["small", "medium", "large"] as const).map((s) => GRID_SIZES[s].enemies.length);
     expect(new Set(counts).size).toBe(3);
   });
 
@@ -290,6 +291,9 @@ describe("bomb -> fuse -> detonation", () => {
     const grid = testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }]);
     vi.mocked(makeGrid).mockReturnValue(grid);
     vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    // An enemy that saw the bomb laid works out its blast too, to keep clear
+    // of it, which would add to the count below. Nobody sees this one.
+    vi.spyOn(enemyAI, "rollNoticers").mockReturnValue([]);
 
     const computeBlastSpy = vi.spyOn(blast, "computeBlast");
 
@@ -373,6 +377,22 @@ describe("respawn invulnerability", () => {
     // but not the player
     expect(result.current.playerDeath).toBeNull();
     expect(result.current.lives).toBe(lives);
+  });
+
+  // 4s on easy, 3s on normal, 2s on hard. The checks sit well inside the
+  // second either side, so a difficulty using another's grace fails.
+  it.each(DIFFICULTY_IDS)("lasts %s's own respawn grace", (difficulty) => {
+    setUpDeathBySharedTile();
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+    const grace = DIFFICULTIES[difficulty].respawnGraceMs;
+    advanceGame(FRAME_MS); // killed by the enemy standing on spawn
+    advanceGame(DEATH_ANIM_MS + 100); // respawned a moment ago: grace begins
+    expect(result.current.invulnerable).toBe(true);
+
+    advanceGame(grace - 400);
+    expect(result.current.invulnerable).toBe(true);
+    advanceGame(400);
+    expect(result.current.invulnerable).toBe(false);
   });
 
   it("does not burn through the grace period while the game is paused", () => {
@@ -1859,13 +1879,160 @@ describe("fewer shields on easy and normal", () => {
     const nextRoamingKind = vi.spyOn(roamingPowerUps, "nextRoamingKind");
     renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
 
-    advanceGame(ROAMING_POWERUP_MS);
+    advanceGame(DIFFICULTIES[difficulty].roamingEveryMs); // its own pace on each difficulty
 
     expect(nextRoamingKind).toHaveBeenCalledWith(
       null,
       expect.any(Function),
       DIFFICULTIES[difficulty].shieldDropFactor
     );
+  });
+});
+
+// What the difficulty sets besides the enemies' pace, chase and lives: the
+// owner's call that difficulty comes from the setting, not the enemy types.
+describe("what each difficulty changes", () => {
+  it.each(DIFFICULTY_IDS)("a crate rolls for a drop at %s's odds", (difficulty) => {
+    // a crate east of spawn, and a spur south to retreat down
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: true }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const chooseCrateDrops = vi.spyOn(bombPickups, "chooseCrateDrops");
+    renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 200);
+
+    expect(chooseCrateDrops).toHaveBeenCalledWith(
+      expect.objectContaining({ dropChance: DIFFICULTIES[difficulty].crateDropChance })
+    );
+  });
+
+  const roamingGrid = () =>
+    testGrid([
+      { x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 },
+      { x: 4, y: 1 }, { x: 5, y: 1 },
+    ]);
+
+  it.each(DIFFICULTY_IDS)("the roaming power-up keeps %s's pace: first in, and each one after", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const every = DIFFICULTIES[difficulty].roamingEveryMs;
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    act(() => vi.advanceTimersByTime(every - 200));
+    expect(result.current.powerUpDrops).toHaveLength(0); // not yet
+    advanceGame(200);
+    expect(result.current.powerUpDrops).toHaveLength(1);
+    const first = result.current.powerUpDrops[0];
+    expect(first.expiresAt - Date.now()).toBeGreaterThan(every - 100); // it stays put for one interval
+
+    act(() => vi.advanceTimersByTime(every - 200));
+    expect(result.current.powerUpDrops[0].id).toBe(first.id); // still the same one
+    advanceGame(200);
+    expect(result.current.powerUpDrops[0].id).not.toBe(first.id); // replaced on the beat
+  });
+
+  it.each(DIFFICULTY_IDS)("a collected power-up lasts %s's time", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(roamingGrid());
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    advanceGame(DIFFICULTIES[difficulty].roamingEveryMs);
+    const drop = result.current.powerUpDrops[0];
+    for (let i = 0; i < drop.x - 1; i++) pressKeyTap("ArrowRight"); // walk onto it
+    expect(result.current.activePowerUps).toEqual([
+      { kind: drop.kind, expiresAt: Date.now() + DIFFICULTIES[difficulty].powerUpMs },
+    ]);
+  });
+});
+
+// Dodging: each enemy rolls once per bomb, at the difficulty's odds, for
+// whether it sees it coming; one that does keeps out of its blast.
+describe("enemies that see a bomb coming", () => {
+  it.each(DIFFICULTY_IDS)("on %s, each living enemy sees a bomb laid at the difficulty's odds", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{}, {}, { state: "dead" }]));
+    // just inside this difficulty's odds, and outside any lower difficulty's
+    // (on easy, 0: the luckiest roll there is, and still nobody sees it)
+    vi.spyOn(Math, "random").mockReturnValue(Math.max(0, DIFFICULTIES[difficulty].dodgeChance - 0.01));
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    // the two living ones, never the dead one; and on easy nobody, ever
+    expect(result.current.bombs[0].noticedBy).toEqual(DIFFICULTIES[difficulty].dodgeChance > 0 ? [0, 1] : []);
+  });
+
+  it.each(DIFFICULTY_IDS)("on %s, a roll that misses the odds sees nothing", (difficulty) => {
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }]));
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    vi.spyOn(Math, "random").mockReturnValue(DIFFICULTIES[difficulty].dodgeChance); // just missing
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty }));
+
+    pressSpace();
+    expect(result.current.bombs[0].noticedBy).toEqual([]);
+  });
+
+  /**
+   * The bomb goes on spawn (1,1), so its blast covers (2,1) and (1,2); the
+   * player hides two tiles down at (1,3). The enemy starts in the blast at
+   * (2,1), and its only way anywhere is the dead end at (3,1). On normal it
+   * steps every 620ms: out to (3,1), and back at about 1240 -- in the blast
+   * when the bomb goes off at 1500, unless it saw the bomb coming. Its moves
+   * are forced either way, so the dice only decide whether it saw the bomb.
+   */
+  function bombBesideAnEnemy(roll: number) {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 1, y: 3 }, { x: 2, y: 1 }, { x: 3, y: 1 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 2, y: 1, fromX: 2, fromY: 1 }]));
+    vi.spyOn(Math, "random").mockReturnValue(roll);
+    const { result } = renderHook(() => useBombermanGame({ gridSize: "medium", difficulty: "normal" }));
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown"); // (1,3), out of the blast
+    return result;
+  }
+
+  it("one that didn't see it walks back into the blast and is caught", () => {
+    const result = bombBesideAnEnemy(0.9); // above normal's 1 in 4
+    expect(result.current.bombs[0].noticedBy).toEqual([]);
+    advanceGame(BOMB_FUSE_MS);
+    expect(result.current.enemies[0]).toMatchObject({ x: 2, y: 1, state: "dying" });
+  });
+
+  it("one that saw it steps out, then waits out the fuse rather than walk back in", () => {
+    const result = bombBesideAnEnemy(0.1); // inside normal's 1 in 4
+    expect(result.current.bombs[0].noticedBy).toContain(0);
+    advanceGame(BOMB_FUSE_MS);
+    expect(result.current.enemies[0]).toMatchObject({ x: 3, y: 1, state: "alive" });
+    expect(result.current.playerDeath).toBeNull(); // and the player was clear of it too
+  });
+
+  it("judges the blast at the size it will go off at, the BLAST power-up's included", () => {
+    vi.mocked(makeGrid).mockReturnValue(testGrid([{ x: 1, y: 1 }, { x: 1, y: 2 }, { x: 5, y: 5 }]));
+    // walled in on its own, far away: it can't move, but it still takes its turns
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies([{ x: 5, y: 5, fromX: 5, fromY: 5 }]));
+    vi.spyOn(roamingPowerUps, "nextRoamingKind").mockReturnValue("pierce");
+    vi.spyOn(roamingPowerUps, "chooseRoamingTile").mockReturnValue({ x: 1, y: 2 });
+    vi.spyOn(Math, "random").mockReturnValue(0); // it sees every bomb
+    const seenDanger = vi.spyOn(enemyAI, "seenDanger");
+    const { result } = renderHook(() => useBombermanGame());
+
+    advanceGame(ROAMING_POWERUP_MS); // a BLAST power-up lands just below spawn
+    pressKeyTap("ArrowDown"); // and is picked up
+    expect(powerUps.hasPowerUp(result.current.activePowerUps, "pierce")).toBe(true);
+    pressSpace();
+    seenDanger.mockClear();
+    advanceGame(DIFFICULTIES.normal.enemyMoveMs); // the enemy's next turn
+
+    expect(seenDanger).toHaveBeenCalledWith(expect.anything(), expect.anything(), 0, {
+      range: PIERCE_BLAST_RANGE,
+      crates: PIERCE_BLAST_CRATES,
+    });
   });
 });
 

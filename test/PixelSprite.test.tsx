@@ -2,7 +2,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
 import { BOMB_FUSE_MS, DEATH_ANIM_MS } from "../src/bomberman.types";
-import { DEFAULT_SETTINGS, DIFFICULTIES } from "../src/gameSettings";
+import { DEFAULT_SETTINGS, GRID_SIZES } from "../src/gameSettings";
 import { AnimatedPixelSprite, PixelSprite, SPRITE_STRIP_KEYFRAMES } from "../src/PixelSprite";
 import { BOMB_FUSE_FRAMES, ENEMY_COLORS, ENEMY_IDLE_FRAMES, PLAYER_COLORS, PLAYER_IDLE_FRAMES, spriteRuns } from "../src/pixelArt";
 
@@ -200,7 +200,7 @@ describe("on the game screen", () => {
 
   it("stops a burning enemy's idle animation", () => {
     // the default lineup starts with a slime; set that one burning
-    const lineup = DIFFICULTIES[DEFAULT_SETTINGS.difficulty].enemies[DEFAULT_SETTINGS.gridSize];
+    const lineup = GRID_SIZES[DEFAULT_SETTINGS.gridSize].enemies;
     expect(lineup[0]).toBe("slime");
     vi.mocked(makeEnemies).mockImplementation((grid, kinds) =>
       realGeneration

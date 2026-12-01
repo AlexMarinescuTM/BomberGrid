@@ -105,7 +105,7 @@ describe("canEnemyEnter", () => {
   });
 
   it("lets no type onto a live bomb, the ghost included", () => {
-    const bomb: Bomb[] = [{ x: 4, y: 1, id: 1, placedAt: 0, dir: null }];
+    const bomb: Bomb[] = [{ x: 4, y: 1, id: 1, placedAt: 0, dir: null, noticedBy: [] }];
     for (const kind of ENEMY_KIND_IDS) expect(canEnemyEnter(kind, grid, bomb, 4, 1)).toBe(false);
   });
 });

@@ -6,13 +6,25 @@ import { BOMB_KICK_MS, advanceKickedBombs, kickBombAt } from "../src/bombKick";
 const parse = (rows: string[]): CellType[][] =>
   rows.map((r) => [...r].map((ch) => (ch === "#" ? "wall" : ch === "B" ? "brick" : "empty")));
 
-const bomb = (o: Partial<Bomb> = {}): Bomb => ({ id: 1, x: 3, y: 1, placedAt: 1000, dir: null, ...o });
+const bomb = (o: Partial<Bomb> = {}): Bomb => ({ id: 1, x: 3, y: 1, placedAt: 1000, dir: null, noticedBy: [], ...o });
 const RIGHT = { dx: 1, dy: 0 };
 const LEFT = { dx: -1, dy: 0 };
 const UP = { dx: 0, dy: -1 };
 const DOWN = { dx: 0, dy: 1 };
 
 const hall = parse(["##########", "#........#", "##########"]);
+
+// Enemies that saw a bomb laid keep clear of its blast wherever it ends up,
+// so a kick and the slide after it must carry who saw it along.
+describe("who saw the bomb laid", () => {
+  it("stays with it through the kick and the slide", () => {
+    const kicked = kickBombAt([bomb({ noticedBy: [4, 7] })], { x: 3, y: 1 }, RIGHT)!;
+    expect(kicked[0].noticedBy).toEqual([4, 7]);
+    const slid = advanceKickedBombs(kicked, () => true)!;
+    expect(slid[0].x).toBe(4);
+    expect(slid[0].noticedBy).toEqual([4, 7]);
+  });
+});
 
 /** The world-only predicate: bomb-vs-bomb is resolved inside advanceKickedBombs itself. */
 const world =
@@ -54,7 +66,7 @@ describe("kickBombAt", () => {
 
   it("produces a bomb with no dead slide-tracking fields", () => {
     const b = kickBombAt([bomb()], { x: 3, y: 1 }, RIGHT)![0];
-    expect(Object.keys(b).sort()).toEqual(["dir", "id", "placedAt", "x", "y"]);
+    expect(Object.keys(b).sort()).toEqual(["dir", "id", "noticedBy", "placedAt", "x", "y"]);
   });
 
   it("never touches placedAt -- a kick cannot buy the player extra fuse time", () => {

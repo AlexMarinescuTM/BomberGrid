@@ -41,7 +41,9 @@ export const MAX_BOMBS = 5;
 export const MAX_LIVES = 3;
 /**
  * Odds a destroyed crate leaves *anything* behind while bomb capacity can
- * still be raised. This is the rate for the whole set of drops, not per item:
+ * still be raised, on normal. Each difficulty sets its own (crateDropChance in
+ * gameSettings.ts): a half on easy, a quarter on hard. The numbers below are
+ * normal's. This is the rate for the whole set of drops, not per item:
  * bomb pickups and every power-up share this one roll, so adding another
  * power-up kind can never push a crate's drop rate up.
  *
@@ -58,7 +60,9 @@ export const BOMB_PICKUP_CHANCE = CRATE_DROP_CHANCE * CRATE_BOMB_SHARE;
 /** How long a death animation plays before the player respawns / an enemy vanishes. */
 export const DEATH_ANIM_MS = 2000;
 /**
- * Grace period after respawning, during which nothing can kill the player.
+ * Grace period after respawning, during which nothing can kill the player --
+ * normal's length. Each difficulty sets its own (respawnGraceMs in
+ * gameSettings.ts): 4s on easy, 2s on hard.
  *
  * Spawn is a fixed corner, so an enemy that wandered over to it is still
  * standing there when the player reappears -- without this, the respawn frame
@@ -83,6 +87,12 @@ export type Bomb = {
    * ever needs its interpolated position, so carrying one would be dead state.
    */
   dir: { dx: number; dy: number } | null;
+  /**
+   * The enemies that saw it laid and keep out of its blast until it goes off
+   * (rolled once, against the difficulty's dodgeChance -- see "Dodging" in
+   * enemyAI.ts). Empty on easy, where no enemy ever dodges.
+   */
+  noticedBy: readonly number[];
 };
 export type ExplosionCell = { x: number; y: number; delay: number; wasBrick: boolean };
 export type Explosion = { cells: ExplosionCell[]; id: number };

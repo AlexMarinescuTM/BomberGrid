@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import {
   COLS,
   CRATE_CHANCE,
+  CRATE_DROP_CHANCE,
   MAX_LIVES,
+  RESPAWN_INVULN_MS,
   ROWS,
 } from "../src/bomberman.types";
+import { POWERUP_MS } from "../src/powerUps";
+import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
 import {
   DEFAULT_AUDIO_SETTINGS,
   DEFAULT_SETTINGS,
@@ -55,6 +59,49 @@ describe("how many crates each grid size scatters", () => {
   it("the medium and large boards scatter 30% fewer", () => {
     expect(GRID_SIZES.medium.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
     expect(GRID_SIZES.large.crateChance).toBeCloseTo(CRATE_CHANCE * 0.7, 9);
+  });
+});
+
+describe("which enemies spawn: the board's lineup, the same on every difficulty", () => {
+  const tally = (kinds: readonly EnemyKind[]) => ({
+    slime: kinds.filter((k) => k === "slime").length,
+    imp: kinds.filter((k) => k === "imp").length,
+    ghost: kinds.filter((k) => k === "ghost").length,
+  });
+
+  // The owner's table, exactly: what normal and hard used to share, and now
+  // every difficulty's. The difficulty decides how dangerous they are instead.
+  it.each([
+    ["small", { slime: 1, imp: 1, ghost: 1 }],
+    ["medium", { slime: 3, imp: 2, ghost: 2 }],
+    ["large", { slime: 3, imp: 3, ghost: 2 }],
+  ] as const)("the %s board: %o", (gridSize, expected) => {
+    expect(tally(GRID_SIZES[gridSize].enemies)).toEqual(expected);
+  });
+
+  it("the difficulty has no lineup of its own any more", () => {
+    for (const id of DIFFICULTY_IDS) expect(DIFFICULTIES[id]).not.toHaveProperty("enemies");
+  });
+
+  it("the bigger the board, the more enemies", () => {
+    const { small, medium, large } = GRID_SIZES;
+    expect(medium.enemies.length).toBeGreaterThan(small.enemies.length);
+    expect(large.enemies.length).toBeGreaterThan(medium.enemies.length);
+  });
+
+  it("every lineup has at least one enemy and fits the board's spawn points", () => {
+    for (const size of GRID_SIZE_IDS) {
+      const { cols, rows, enemies } = GRID_SIZES[size];
+      expect(enemies.length).toBeGreaterThanOrEqual(1);
+      expect(enemies.length).toBeLessThanOrEqual(MAX_ENEMIES);
+      expect(enemies.length).toBeLessThanOrEqual(enemySpawnPoints(cols, rows).length);
+    }
+  });
+
+  it("only ever spawns types that exist", () => {
+    for (const size of GRID_SIZE_IDS) {
+      for (const kind of GRID_SIZES[size].enemies) expect(ENEMY_KIND_IDS).toContain(kind);
+    }
   });
 });
 
@@ -142,63 +189,49 @@ describe("DIFFICULTIES", () => {
     }
   });
 
-  describe("which enemies spawn, by difficulty and grid size", () => {
-    const tally = (kinds: readonly EnemyKind[]) => ({
-      slime: kinds.filter((k) => k === "slime").length,
-      imp: kinds.filter((k) => k === "imp").length,
-      ghost: kinds.filter((k) => k === "ghost").length,
-    });
-
-    // The owner's table, exactly.
+  // What the difficulty sets now that it no longer picks the enemies: how
+  // dangerous they are, and how much help the player gets. The owner's pick,
+  // from the proposal; normal keeps the old fixed values for all but dodging.
+  describe("dodging, drops, power-up time, respawn grace and the roaming power-up", () => {
     it.each([
-      ["easy", "small", { slime: 2, imp: 1, ghost: 0 }],
-      ["easy", "medium", { slime: 3, imp: 2, ghost: 0 }],
-      ["easy", "large", { slime: 3, imp: 3, ghost: 1 }],
-      ["normal", "small", { slime: 1, imp: 1, ghost: 1 }],
-      ["normal", "medium", { slime: 3, imp: 2, ghost: 2 }],
-      ["normal", "large", { slime: 3, imp: 3, ghost: 2 }],
-      ["hard", "small", { slime: 1, imp: 1, ghost: 1 }],
-      ["hard", "medium", { slime: 3, imp: 2, ghost: 2 }],
-      ["hard", "large", { slime: 3, imp: 3, ghost: 2 }],
-    ] as const)("%s on the %s board: %o", (difficulty, gridSize, expected) => {
-      expect(tally(DIFFICULTIES[difficulty].enemies[gridSize])).toEqual(expected);
+      ["easy", { dodgeChance: 0, crateDropChance: 1 / 2, powerUpMs: 40000, respawnGraceMs: 4000, roamingEveryMs: 8000 }],
+      ["normal", { dodgeChance: 0.25, crateDropChance: 1 / 3, powerUpMs: 30000, respawnGraceMs: 3000, roamingEveryMs: 10000 }],
+      ["hard", { dodgeChance: 0.5, crateDropChance: 1 / 4, powerUpMs: 20000, respawnGraceMs: 2000, roamingEveryMs: 15000 }],
+    ] as const)("%s: %o", (id, expected) => {
+      expect(DIFFICULTIES[id]).toMatchObject(expected);
     });
 
-    it("the bigger the board, the more enemies, on every difficulty", () => {
-      for (const id of DIFFICULTY_IDS) {
-        const { small, medium, large } = DIFFICULTIES[id].enemies;
-        expect(medium.length).toBeGreaterThan(small.length);
-        expect(large.length).toBeGreaterThan(medium.length);
+    it("normal keeps the values the game had before, for all but dodging", () => {
+      expect(DIFFICULTIES.normal.crateDropChance).toBe(CRATE_DROP_CHANCE);
+      expect(DIFFICULTIES.normal.powerUpMs).toBe(POWERUP_MS);
+      expect(DIFFICULTIES.normal.respawnGraceMs).toBe(RESPAWN_INVULN_MS);
+      expect(DIFFICULTIES.normal.roamingEveryMs).toBe(ROAMING_POWERUP_MS);
+    });
+
+    it("each step from easy to hard is harder on every one of them", () => {
+      const [easy, normal, hard] = DIFFICULTY_IDS.map((id) => DIFFICULTIES[id]);
+      for (const [a, b] of [[easy, normal], [normal, hard]]) {
+        expect(b.dodgeChance).toBeGreaterThan(a.dodgeChance);
+        expect(b.crateDropChance).toBeLessThan(a.crateDropChance);
+        expect(b.powerUpMs).toBeLessThan(a.powerUpMs);
+        expect(b.respawnGraceMs).toBeLessThan(a.respawnGraceMs);
+        expect(b.roamingEveryMs).toBeGreaterThan(a.roamingEveryMs);
       }
     });
 
-    it("on every board, a harder difficulty never has fewer enemies", () => {
-      for (const size of GRID_SIZE_IDS) {
-        expect(DIFFICULTIES.normal.enemies[size].length).toBeGreaterThanOrEqual(DIFFICULTIES.easy.enemies[size].length);
-        expect(DIFFICULTIES.hard.enemies[size].length).toBeGreaterThanOrEqual(DIFFICULTIES.normal.enemies[size].length);
-      }
-    });
-
-    it("every lineup has at least one enemy and fits the board's spawn points", () => {
+    it("keeps the odds valid probabilities, and the times positive", () => {
       for (const id of DIFFICULTY_IDS) {
-        for (const size of GRID_SIZE_IDS) {
-          const kinds = DIFFICULTIES[id].enemies[size];
-          expect(kinds.length).toBeGreaterThanOrEqual(1);
-          expect(kinds.length).toBeLessThanOrEqual(MAX_ENEMIES);
-          expect(kinds.length).toBeLessThanOrEqual(enemySpawnPoints(GRID_SIZES[size].cols, GRID_SIZES[size].rows).length);
-        }
-      }
-    });
-
-    it("only ever spawns types that exist", () => {
-      for (const id of DIFFICULTY_IDS) {
-        for (const size of GRID_SIZE_IDS) {
-          for (const kind of DIFFICULTIES[id].enemies[size]) expect(ENEMY_KIND_IDS).toContain(kind);
-        }
+        const d = DIFFICULTIES[id];
+        expect(d.dodgeChance).toBeGreaterThanOrEqual(0);
+        expect(d.dodgeChance).toBeLessThanOrEqual(1);
+        expect(d.crateDropChance).toBeGreaterThan(0);
+        expect(d.crateDropChance).toBeLessThanOrEqual(1); // a single roll per crate
+        expect(d.powerUpMs).toBeGreaterThan(0);
+        expect(d.respawnGraceMs).toBeGreaterThan(0);
+        expect(d.roamingEveryMs).toBeGreaterThan(0);
       }
     });
   });
-
   describe("lineup: the spawn order", () => {
     it("deals the types out in turn, slime first, until each count runs out", () => {
       expect(lineup({ slime: 3, imp: 3, ghost: 2 })).toEqual(["slime", "imp", "ghost", "slime", "imp", "ghost", "slime", "imp"]);
