@@ -36,6 +36,13 @@ export const HUD_H = 34;
 export const POWERUP_STRIP_H = 26;
 /** Two 12px lines of 8px text. */
 export const FOOTER_H = 24;
+/**
+ * The menu's ACHIEVEMENTS list. Eleven rows don't fit the frame at a readable
+ * size, so the list scrolls inside this height: the menu's column leaves about
+ * 420px once the heading, the unlocked count and BACK are in, and this keeps a
+ * little slack.
+ */
+export const ACHIEVEMENT_LIST_H = 400;
 
 /**
  * A fixed line-height for the whole UI. Unitless, so each element gets a

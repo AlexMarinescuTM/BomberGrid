@@ -42,35 +42,45 @@ describe("the achievements", () => {
     ]);
   });
 
-  it("each have their own id and say how to unlock them", () => {
+  it("each have their own id", () => {
     expect(new Set(ACHIEVEMENTS.map((a) => a.id)).size).toBe(ACHIEVEMENTS.length);
+    for (const a of ACHIEVEMENTS) expect(ACHIEVEMENT_BY_ID[a.id]).toBe(a);
+  });
+
+  // The owner asked for only a few words: the description sits on one line
+  // under the name, beside the icon, so it has to stay short.
+  it("each say what to do in a few words, short enough for one line", () => {
     for (const a of ACHIEVEMENTS) {
-      expect(a.how.length).toBeGreaterThan(10);
-      expect(ACHIEVEMENT_BY_ID[a.id]).toBe(a);
+      expect(a.description.split(" ").length).toBeGreaterThanOrEqual(3);
+      expect(a.description.split(" ").length).toBeLessThanOrEqual(7);
+      expect(a.description.length).toBeLessThanOrEqual(32);
+      expect(a.description).toBe(a.description.toUpperCase()); // lettered like the rest of the menu
     }
   });
 
   it("the kill goals are 10, 25, 50 and 100, and each says its number", () => {
     expect(KILL_GOALS.map((g) => g.kills)).toEqual([10, 25, 50, 100]);
-    for (const g of KILL_GOALS) expect(ACHIEVEMENT_BY_ID[g.id].how).toContain(`${g.kills} monsters`);
+    for (const g of KILL_GOALS) expect(ACHIEVEMENT_BY_ID[g.id].description).toContain(`${g.kills} MONSTERS`);
   });
 
-  // Worded from the game's own labels, so a renamed power-up or difficulty
-  // can't leave the hover text saying something the game no longer does.
-  it("the hover text names what the game actually calls things", () => {
-    for (const k of POWERUP_KINDS) {
-      expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.how).toContain(POWERUP_LABEL[k]);
-      expect(ACHIEVEMENT_BY_ID.everyPowerUpActive.how).toContain(POWERUP_LABEL[k]);
+  // Worded from the game's own labels and numbers, so a renamed difficulty or
+  // another power-up can't leave a description saying something the game no
+  // longer does.
+  it("the descriptions name what the game actually calls things", () => {
+    expect(ACHIEVEMENT_BY_ID.clearEasy.description).toBe(`CLEAR ALL ${STAGES_PER_DIFFICULTY} EASY STAGES`);
+    expect(ACHIEVEMENT_BY_ID.clearNormal.description).toContain("NORMAL");
+    expect(ACHIEVEMENT_BY_ID.clearHard.description).toContain("HARD");
+    expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.description).toContain(`${POWERUP_KINDS.length} POWER-UPS`);
+    expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.description).toContain("ONE STAGE");
+    expect(ACHIEVEMENT_BY_ID.everyPowerUpActive.description).toContain(`${POWERUP_KINDS.length} POWER-UPS`);
+    for (const kind of ENEMY_KIND_IDS) {
+      expect(ACHIEVEMENT_BY_ID.everyEnemyKind.description).toContain(kind.toUpperCase());
     }
-    expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.how).toContain("single stage");
-    expect(ACHIEVEMENT_BY_ID.clearEasy.how).toBe(`Clear all ${STAGES_PER_DIFFICULTY} stages on EASY.`);
-    expect(ACHIEVEMENT_BY_ID.clearNormal.how).toContain("NORMAL");
-    expect(ACHIEVEMENT_BY_ID.clearHard.how).toContain("HARD");
-    for (const kind of ENEMY_KIND_IDS) expect(ACHIEVEMENT_BY_ID.everyEnemyKind.how).toContain(kind);
   });
 
-  it("the heart is not one of the power-ups TREASURE HUNTER asks for", () => {
-    expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.how).not.toContain(POWERUP_LABEL.heart);
+  it("the heart is not one of the power-ups TREASURE HUNTER counts", () => {
+    expect(POWERUP_KINDS).not.toContain("heart");
+    expect(ACHIEVEMENT_BY_ID.everyPowerUpCollected.description).not.toContain(POWERUP_LABEL.heart);
   });
 });
 
