@@ -26,7 +26,7 @@ import {
   boardSizeFor,
 } from "./layout";
 import { BOMB_KICK_MS } from "./bombKick";
-import { CRATE_BREAK_MS, crateShards } from "./crateBreaks";
+import { CRATE_BREAK_MS, CRATE_FLASH_MS, CRATE_RING_MS, crateShards } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
 import { POWERUP_LABEL, secondsLeft } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
@@ -244,9 +244,41 @@ function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
           }
         />
       ))}
+
+      {/* The pop as the flame reaches it, over the pieces, then a shockwave
+          ring growing out of the tile. Both stay hidden until then: unlike the
+          shards, which stand in for the crate until it breaks, they only
+          appear when it does. */}
+      <div
+        data-fx="crate-flash"
+        style={{
+          position: "absolute",
+          inset: -Math.round(cell * 0.15),
+          background: CRATE_FLASH_FILL,
+          opacity: 0,
+          animation: `crate-flash ${CRATE_FLASH_MS}ms steps(3) ${cb.delay}ms forwards`,
+        }}
+      />
+      <div
+        data-fx="crate-ring"
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: "50%",
+          border: `2px solid ${CRATE_RING_COLOR}`,
+          boxSizing: "border-box",
+          opacity: 0,
+          animation: `crate-ring ${CRATE_RING_MS}ms steps(6) ${cb.delay}ms forwards`,
+        }}
+      />
     </div>
   );
 }
+
+/** A crate's pop: a white-hot centre, banded out through yellow like the rest of the fire. */
+const CRATE_FLASH_FILL = `radial-gradient(circle, ${PAL.fire0} 0 30%, ${PAL.fire1} 30% 52%, rgba(255, 146, 38, 0.55) 52% 66%, transparent 66%)`;
+/** The shockwave: a pale, warm white, so it reads as a puff of air and dust rather than more fire. */
+const CRATE_RING_COLOR = "#fff1c8";
 
 function EmberPlume({ left, top, cell }: { left: number; top: number; cell: number }) {
   return (
@@ -812,6 +844,66 @@ export default function Bomberman({
 
         {/* explosion debris -- square, unblurred, stepped */}
         {particles.map((p) => {
+          // a crate's splinter: a thin sliver of light wood, lined up with the
+          // way it flies and spinning as it goes
+          if (p.shape === "splinter") {
+            const length = Math.round(p.size);
+            return (
+              <div
+                key={p.id}
+                data-fx="splinter"
+                style={
+                  {
+                    position: "absolute",
+                    left: Math.round(p.x),
+                    top: Math.round(p.y),
+                    width: length,
+                    height: 2,
+                    marginLeft: -length / 2,
+                    marginTop: -1,
+                    background: p.color,
+                    boxShadow: `0 1px 0 ${PAL.brickInk}`, // its shaded underside
+                    pointerEvents: "none",
+                    zIndex: 6,
+                    opacity: 0,
+                    animation: `px-splinter ${p.duration}ms steps(6) ${p.delay}ms forwards`,
+                    "--tx": `${Math.round(p.tx)}px`,
+                    "--ty": `${Math.round(p.ty)}px`,
+                    "--r0": `${Math.round((Math.atan2(p.ty, p.tx) * 180) / Math.PI)}deg`,
+                    "--r": `${Math.round(p.rotation)}deg`,
+                  } as React.CSSProperties
+                }
+              />
+            );
+          }
+          // an ember off a broken crate: a speck that glows, drifts up and
+          // flickers out
+          if (p.shape === "cinder") {
+            const speck = p.size >= 3 ? 3 : 2;
+            return (
+              <div
+                key={p.id}
+                data-fx="cinder"
+                style={
+                  {
+                    position: "absolute",
+                    left: Math.round(p.x),
+                    top: Math.round(p.y),
+                    width: speck,
+                    height: speck,
+                    background: p.color,
+                    boxShadow: `0 0 3px ${p.color}`,
+                    pointerEvents: "none",
+                    zIndex: 6,
+                    opacity: 0,
+                    animation: `px-cinder ${p.duration}ms steps(10) ${p.delay}ms forwards`,
+                    "--tx": `${Math.round(p.tx)}px`,
+                    "--ty": `${Math.round(p.ty)}px`,
+                  } as React.CSSProperties
+                }
+              />
+            );
+          }
           const px = Math.max(3, Math.round(p.size / 2) * 2);
           const color =
             p.shape === "smoke"
@@ -1097,6 +1189,30 @@ export default function Bomberman({
         @keyframes crate-splinter {
           0%   { opacity: 1; transform: translate(0, 0) rotate(0deg) scaleX(1); }
           100% { opacity: 0; transform: translate(var(--sx), var(--sy)) rotate(var(--sr)) scaleX(0.18); }
+        }
+
+        /* every crate, whatever its variant: a pop on its tile, and a shockwave ring */
+        @keyframes crate-flash {
+          0%   { opacity: 1;   transform: scale(0.6); }
+          50%  { opacity: 0.9; transform: scale(1.1); }
+          100% { opacity: 0;   transform: scale(1.3); }
+        }
+        @keyframes crate-ring {
+          0%   { opacity: 0.9; transform: scale(0.35); }
+          100% { opacity: 0;   transform: scale(2); }
+        }
+        /* a splinter: flies out, turning from its line of flight */
+        @keyframes px-splinter {
+          0%   { opacity: 1; transform: translate(0, 0) rotate(var(--r0)); }
+          100% { opacity: 0; transform: translate(var(--tx), var(--ty)) rotate(calc(var(--r0) + var(--r))); }
+        }
+        /* an ember: glows, drifts up and flickers out */
+        @keyframes px-cinder {
+          0%   { opacity: 1;    transform: translate(0, 0); }
+          30%  { opacity: 1;    transform: translate(calc(var(--tx) * 0.4), calc(var(--ty) * 0.3)); }
+          55%  { opacity: 0.45; transform: translate(calc(var(--tx) * 0.7), calc(var(--ty) * 0.6)); }
+          70%  { opacity: 0.9;  transform: translate(calc(var(--tx) * 0.85), calc(var(--ty) * 0.75)); }
+          100% { opacity: 0;    transform: translate(var(--tx), var(--ty)); }
         }
 
         /* sprite-sheet stepping, shared with the menu (see PixelSprite.tsx) */
