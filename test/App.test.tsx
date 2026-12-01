@@ -34,6 +34,13 @@ vi.mock("../src/gridGeneration", async (importOriginal) => {
     chooseDoorTile: vi.fn(real.chooseDoorTile),
   };
 });
+// A browser by default; a test can switch to being the Windows desktop app.
+const desktop = vi.hoisted(() => ({ app: false }));
+vi.mock("../src/desktop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/desktop")>()),
+  isDesktopApp: () => desktop.app,
+}));
+
 import { chooseDoorTile, makeEnemies, makeGrid } from "../src/gridGeneration";
 import { playSfx, setSoundEnabled } from "../src/sfx";
 
@@ -52,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  desktop.app = false;
 });
 
 function pressKey(key: string) {
@@ -99,8 +107,8 @@ describe("menu -> game -> menu", () => {
     click("PLAY");
 
     expect(onMenu()).toBe(false);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance, DIFFICULTIES.normal.enemies.medium.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.normal.enemies.medium);
   });
 
   it("starts the game with the grid size and difficulty picked in the menu", () => {
@@ -114,8 +122,8 @@ describe("menu -> game -> menu", () => {
 
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.hard.enemies.large.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies.large);
   });
 
   it("quitting a round goes back to the menu, with the settings still as they were picked", () => {
@@ -164,8 +172,8 @@ describe("menu -> game -> menu", () => {
     });
     click("PLAY");
 
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.easy.enemies.large.length);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.easy.enemies.large);
   });
 
   it("the SOUND setting is still as it was left after a round", () => {
@@ -573,5 +581,24 @@ describe("exit screen", () => {
     click("BACK TO MENU");
 
     expect(onMenu()).toBe(true);
+  });
+
+  it("in a browser, EXIT doesn't try to close anything (a tab can't close itself)", () => {
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    render(<App />);
+    click("EXIT");
+    expect(close).not.toHaveBeenCalled();
+    close.mockRestore();
+  });
+
+  // Closing the desktop app's only window ends the app (electron/main.ts).
+  it("in the desktop app, EXIT really quits: it closes the window instead of showing the thanks screen", () => {
+    desktop.app = true;
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    render(<App />);
+    click("EXIT");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/THANKS FOR/)).toBeNull();
+    close.mockRestore();
   });
 });

@@ -13,8 +13,11 @@ import {
   GRID_SIZES,
   GRID_SIZE_IDS,
   STAGES_PER_DIFFICULTY,
+  lineup,
 } from "../src/gameSettings";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
+import type { EnemyKind } from "../src/enemyKinds";
+import { MAX_ENEMIES, enemySpawnPoints } from "../src/gridGeneration";
 
 describe("GRID_SIZES", () => {
   it("has an entry for every declared id, and vice versa", () => {
@@ -84,8 +87,7 @@ describe("DIFFICULTIES", () => {
     expect(Object.keys(DIFFICULTIES).sort()).toEqual([...DIFFICULTY_IDS].sort());
   });
 
-  it("normal keeps the original balance apart from the deliberate speed change", () => {
-    expect(DIFFICULTIES.normal.enemies).toHaveLength(3);
+  it("normal keeps the original pace and chase apart from the deliberate speed change", () => {
     expect(DIFFICULTIES.normal.chaseChance).toBeCloseTo(0.25, 9);
     expect(DIFFICULTIES.normal.lives).toBe(3);
     // The one intentional divergence: enemies were slowed on easy and normal
@@ -101,16 +103,13 @@ describe("DIFFICULTIES", () => {
     expect(DIFFICULTIES.hard.enemyMoveMs).toBe(380); // unchanged, on purpose
   });
 
-  it("hard is strictly more dangerous than easy on every axis", () => {
-    expect(DIFFICULTIES.hard.enemies.length).toBeGreaterThan(DIFFICULTIES.easy.enemies.length);
+  it("hard is strictly more dangerous than easy on pace, chase and lives", () => {
     expect(DIFFICULTIES.hard.enemyMoveMs).toBeLessThan(DIFFICULTIES.easy.enemyMoveMs); // lower = faster
     expect(DIFFICULTIES.hard.chaseChance).toBeGreaterThan(DIFFICULTIES.easy.chaseChance);
     expect(DIFFICULTIES.hard.lives).toBeLessThan(DIFFICULTIES.easy.lives);
   });
 
-  it("normal sits strictly between easy and hard on every axis", () => {
-    expect(DIFFICULTIES.normal.enemies.length).toBeGreaterThan(DIFFICULTIES.easy.enemies.length);
-    expect(DIFFICULTIES.normal.enemies.length).toBeLessThan(DIFFICULTIES.hard.enemies.length);
+  it("normal sits strictly between easy and hard on pace and chase", () => {
     expect(DIFFICULTIES.normal.chaseChance).toBeGreaterThan(DIFFICULTIES.easy.chaseChance);
     expect(DIFFICULTIES.normal.chaseChance).toBeLessThan(DIFFICULTIES.hard.chaseChance);
     expect(DIFFICULTIES.normal.enemyMoveMs).toBeLessThan(DIFFICULTIES.easy.enemyMoveMs);
@@ -143,34 +142,72 @@ describe("DIFFICULTIES", () => {
     }
   });
 
-  it("enemy count never exceeds the four fixed spawn points makeEnemies offers", () => {
-    for (const id of DIFFICULTY_IDS) {
-      expect(DIFFICULTIES[id].enemies.length).toBeGreaterThanOrEqual(1);
-      expect(DIFFICULTIES[id].enemies.length).toBeLessThanOrEqual(4);
-    }
-  });
-
-  describe("which enemy types spawn", () => {
-    // The owner's rule: Type 1 (the slime) appears on easy and normal only.
-    it("Type 1 appears on easy and normal, and never on hard", () => {
-      expect(DIFFICULTIES.easy.enemies).toContain("slime");
-      expect(DIFFICULTIES.normal.enemies).toContain("slime");
-      expect(DIFFICULTIES.hard.enemies).not.toContain("slime");
+  describe("which enemies spawn, by difficulty and grid size", () => {
+    const tally = (kinds: readonly EnemyKind[]) => ({
+      slime: kinds.filter((k) => k === "slime").length,
+      imp: kinds.filter((k) => k === "imp").length,
+      ghost: kinds.filter((k) => k === "ghost").length,
     });
 
-    // The rest is a judgement call the owner left open, pinned so a change to
-    // it is deliberate: easy is all Type 1, normal adds a Type 2, hard is
-    // Types 2 and 3 only.
-    it("easy is two Type 1s, normal two Type 1s and a Type 2, hard two Type 2s and two Type 3s", () => {
-      expect(DIFFICULTIES.easy.enemies).toEqual(["slime", "slime"]);
-      expect(DIFFICULTIES.normal.enemies).toEqual(["slime", "slime", "imp"]);
-      expect(DIFFICULTIES.hard.enemies).toEqual(["imp", "imp", "ghost", "ghost"]);
+    // The owner's table, exactly.
+    it.each([
+      ["easy", "small", { slime: 2, imp: 1, ghost: 0 }],
+      ["easy", "medium", { slime: 3, imp: 2, ghost: 0 }],
+      ["easy", "large", { slime: 3, imp: 3, ghost: 1 }],
+      ["normal", "small", { slime: 1, imp: 1, ghost: 1 }],
+      ["normal", "medium", { slime: 3, imp: 2, ghost: 2 }],
+      ["normal", "large", { slime: 3, imp: 3, ghost: 2 }],
+      ["hard", "small", { slime: 1, imp: 1, ghost: 1 }],
+      ["hard", "medium", { slime: 3, imp: 2, ghost: 2 }],
+      ["hard", "large", { slime: 3, imp: 3, ghost: 2 }],
+    ] as const)("%s on the %s board: %o", (difficulty, gridSize, expected) => {
+      expect(tally(DIFFICULTIES[difficulty].enemies[gridSize])).toEqual(expected);
+    });
+
+    it("the bigger the board, the more enemies, on every difficulty", () => {
+      for (const id of DIFFICULTY_IDS) {
+        const { small, medium, large } = DIFFICULTIES[id].enemies;
+        expect(medium.length).toBeGreaterThan(small.length);
+        expect(large.length).toBeGreaterThan(medium.length);
+      }
+    });
+
+    it("on every board, a harder difficulty never has fewer enemies", () => {
+      for (const size of GRID_SIZE_IDS) {
+        expect(DIFFICULTIES.normal.enemies[size].length).toBeGreaterThanOrEqual(DIFFICULTIES.easy.enemies[size].length);
+        expect(DIFFICULTIES.hard.enemies[size].length).toBeGreaterThanOrEqual(DIFFICULTIES.normal.enemies[size].length);
+      }
+    });
+
+    it("every lineup has at least one enemy and fits the board's spawn points", () => {
+      for (const id of DIFFICULTY_IDS) {
+        for (const size of GRID_SIZE_IDS) {
+          const kinds = DIFFICULTIES[id].enemies[size];
+          expect(kinds.length).toBeGreaterThanOrEqual(1);
+          expect(kinds.length).toBeLessThanOrEqual(MAX_ENEMIES);
+          expect(kinds.length).toBeLessThanOrEqual(enemySpawnPoints(GRID_SIZES[size].cols, GRID_SIZES[size].rows).length);
+        }
+      }
     });
 
     it("only ever spawns types that exist", () => {
       for (const id of DIFFICULTY_IDS) {
-        for (const kind of DIFFICULTIES[id].enemies) expect(ENEMY_KIND_IDS).toContain(kind);
+        for (const size of GRID_SIZE_IDS) {
+          for (const kind of DIFFICULTIES[id].enemies[size]) expect(ENEMY_KIND_IDS).toContain(kind);
+        }
       }
+    });
+  });
+
+  describe("lineup: the spawn order", () => {
+    it("deals the types out in turn, slime first, until each count runs out", () => {
+      expect(lineup({ slime: 3, imp: 3, ghost: 2 })).toEqual(["slime", "imp", "ghost", "slime", "imp", "ghost", "slime", "imp"]);
+      expect(lineup({ slime: 3, imp: 2 })).toEqual(["slime", "imp", "slime", "imp", "slime"]);
+      expect(lineup({ slime: 2, imp: 1 })).toEqual(["slime", "imp", "slime"]);
+    });
+
+    it("is empty when asked for nothing", () => {
+      expect(lineup({})).toEqual([]);
     });
   });
 

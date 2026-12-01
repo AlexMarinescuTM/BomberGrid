@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is six pre-synthesized WAV clips. Node 22+.
+Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is six pre-synthesized WAV clips. Node 22+. It also ships as a Windows desktop app (Electron), the same build in its own window; see "Desktop app" below.
 
 ## Commands
 
@@ -16,6 +16,9 @@ npm test           # whole suite once (vitest run)
 npm run build      # tsc -b (typecheck app + tests + node configs), then vite build
 npm run lint       # eslint -- not clean, see "Known open items"
 npm run preview    # serve the production build
+
+npm run app        # build, then run the desktop app (Electron) from the build
+npm run package    # build, then package release/BomberGrid.exe (portable, unsigned, Windows x64)
 
 npx vitest                                   # watch mode
 npx vitest run test/drops.test.ts            # one file
@@ -78,7 +81,7 @@ Notes:
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`, `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts` (the board, the exit door's crate, and the enemy spawn points with their crate-free pockets), `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
 
 ### Conventions the hook depends on (read before changing it)
 
@@ -145,6 +148,20 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
 
 `vite.config.ts` enables the React Compiler (`@rolldown/plugin-babel` + `reactCompilerPreset`); `vitest.config.ts` does not, so tests run without it.
 
+### Desktop app (Windows, Electron)
+
+The same built game (`dist/`) in its own window. Nothing in the game forks for it beyond two touches (below).
+
+- **`electron/main.ts`** is the main process, built to `dist-electron/main.js` by `vite.electron.config.ts` (an SSR build; `publicDir` off so the web `public/` files don't land there). `package.json`'s `main` points at it. **`electron/appShell.ts`** holds its pure decisions, unit-tested in `test/appShell.test.ts`.
+- **The game is served from `app://bomber-grid`,** a privileged custom protocol (`standard`, `secure`, `supportFetchAPI`), never `file://`. Chromium won't `fetch()` local files, and `sfx.ts` loads the clips with `fetch()`, so from disk the game is silent. The fixed address is also the origin `localStorage` is keyed to, so saves survive updates. And the web build's absolute `/assets/...` paths work unchanged, so `vite.config.ts` needs no `base`. `fileForAppUrl` maps a URL to a file in `dist/` and refuses anything outside it. It also refuses any path with a backslash: Windows reads one as a folder separator and Linux as part of a file name, so without that rule the same URL meant different files on the two (CI runs on Linux; that difference once failed the gate).
+- **The window:** opens at the largest whole multiple of 800×600 that fits the work area (`initialContentSize`); no menu bar (so no reload/zoom/devtools shortcuts); F11 or Alt+Enter toggle fullscreen (`isFullscreenToggle`, via `before-input-event`), while Escape and Enter still reach the game; sound may play before the first click; navigation and new windows are refused; one copy at a time (a second launch focuses the first).
+- **In the game** (`src/desktop.ts`, `isDesktopApp()`: the page's protocol is `app:`): EXIT closes the window, which quits, instead of showing "THANKS FOR PLAYING!"; CONTROLS lists FULLSCREEN. App and menu tests switch it on by mocking `../src/desktop`.
+- **Saves** live in `%APPDATA%\Bomber Grid` (`productName` is top-level in `package.json` so `npm run app` and the packaged .exe share it). They are separate from any browser's save.
+- **Packaging:** electron-builder, configured in `package.json`'s `build`. Target: one portable x64 `release/BomberGrid.exe` (about 106 MB, almost all Electron's runtime; it unpacks itself on each launch, so it takes a few seconds to start). Only `dist/` and `dist-electron/` go in (`!node_modules`: the game's dependencies are already bundled). The icon is `build/icon.ico`: the bomb sprite on an indigo tile in the menu's colour, every size a whole multiple of the pixel art (the 16×16 bomb icon art for 16 and 48). It was made offline from `BOMB_SPRITE`/`BOMB_ICON_SPRITE`; the script isn't in the repo.
+- **Not signed:** Windows SmartScreen warns on first run ("More info" → "Run anyway"). Signing needs a certificate (e.g. Microsoft Trusted Signing).
+- **CI** sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`: the gate never runs Electron, and the typecheck only needs its type definitions.
+- **Checking the running app:** launch it with `--remote-debugging-port=<n> --user-data-dir=<scratch folder>` (the scratch folder keeps test progress out of the real save) and drive it with Playwright's `connect_over_cdp`. Keys sent that way (or with OS-level SendKeys) do **not** reach `before-input-event`, so the fullscreen keys were checked from a throwaway main entry that imports `electron/main.ts` and calls `webContents.sendInputEvent`. Never send OS-level key presses: if the window isn't focused they land in whatever app is.
+
 ## Game rules the owner chose deliberately
 
 Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `powerUps.ts` and `gameSettings.ts`.
@@ -161,7 +178,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - **Fewer shields on easy and normal.** `shieldDropFactor` in `DIFFICULTIES` scales the shield against an even share of the power-ups: 0.7 on easy and normal (30% fewer shields), 1 on hard (unchanged). Blast and kick split the difference, so it never changes *whether* something drops, only which kind.
   - It applies to every source: crates, enemy kills and the roaming power-up, all through `pickPowerUpKind` (`powerUps.ts`).
   - The roaming power-up never repeats a kind, which pulls the long run back towards shields. `nextRoamingKind` corrects for that, so shields there are 30% fewer over a round too. Without the correction, 0.7 would only cut them by about 22%. A test pins the long-run share.
-- **Fewer crates on the bigger boards.** Each free tile starts as a crate at `CRATE_CHANCE` (0.62) on the small board. Medium and large scatter 30% fewer (`crateChance` in `GRID_SIZES`, passed to `makeGrid`). Every board still gets at least one, for the exit door.
+- **Fewer crates on the bigger boards.** Each free tile starts as a crate at `CRATE_CHANCE` (0.62) on the small board. Medium and large scatter 30% fewer (`crateChance` in `GRID_SIZES`, passed to `makeGrid`). Every board still gets at least one, for the exit door. The enemies' spawn pockets take a few more on the bigger lineups (see "Which enemies spawn" below).
 - **Respawn grace:** 3s of invulnerability after respawning from any death. Neither enemies nor blasts can hurt the player during it (`hitPlayer` bails out for both). It's shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
 - **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
 - **Three enemy types** (`enemyKinds.ts`), all killed by a single blast:
@@ -174,14 +191,25 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 
   - While a ghost is passing through a crate (stepping in or back out), it moves 20% slower than Type 1. It's back to full speed once a step starts and ends on open floor.
   - The crate stays where it is, and the ghost is drawn see-through while inside it. Blowing up the crate kills the ghost.
-- **Which types spawn** (`enemies` in `DIFFICULTIES`, in spawn-point order):
-  - easy: 2× Type 1
-  - normal: 2× Type 1 + 1× Type 2
-  - hard: 2× Type 2 + 2× Type 3
+- **Which enemies spawn depends on the difficulty and the grid size** (`enemies` in `DIFFICULTIES`, one lineup per grid size). The owner's table: the bigger the board, the more enemies.
 
-  The owner specified only that Type 1 appears on easy and normal, not on hard; the rest of this lineup was a judgement call, pinned by a test. Hard has no Type 1, but its 380ms is still the base its types scale from, so hard's enemies (345ms and 317ms) are faster than they were before the types existed.
+  | | Small | Medium | Large |
+  |---|---|---|---|
+  | easy | 2 slimes, 1 imp | 3 slimes, 2 imps | 3 slimes, 3 imps, 1 ghost |
+  | normal | 1 slime, 1 imp, 1 ghost | 3 slimes, 2 imps, 2 ghosts | 3 slimes, 3 imps, 2 ghosts |
+  | hard | 1 slime, 1 imp, 1 ghost | 3 slimes, 2 imps, 2 ghosts | 3 slimes, 3 imps, 2 ghosts |
+
+  - Normal and hard share their lineups, as the owner wrote them. Hard stays harder through its pace (380ms against 620ms), chase chance and one life fewer.
+  - The table replaced the owner's earlier rule that Type 1 never appears on hard. Hard now has slimes, which step at hard's 380ms.
+  - **Spawn order** is a judgement call: `lineup()` (`gameSettings.ts`) deals the types out in turn, slime first (slime, imp, ghost, slime, ...), so every part of the board gets a mix rather than one corner getting all the ghosts.
+  - **Spawn points** (`enemySpawnPoints` in `gridGeneration.ts`), filled in this order: the three far corners, the centre, then the middle of the right, bottom, top and left edges. That's at most `MAX_ENEMIES` (8).
+    - Each point is a crossing of two corridors. Where the board's middle falls on a pillar row or column, the point is nudged one tile further from the player.
+    - The order keeps every enemy a lineup uses at least 6 steps from the player, which is as close as the small board's corner always was. A test holds every lineup to that, so a longer lineup that reaches the left edge on a medium board (4 steps away) fails.
+  - **Spawn pockets:** `makeGrid` takes the round's enemy count and keeps each spawn point in use free of crates, together with every open tile beside it (the same rule that gives the corners their three-tile pockets). The three corners are always kept clear, as before.
+    - Lineups of three or fewer build exactly the boards they always did.
+    - Bigger lineups lose some crates to the pockets: on average about 13% on easy medium, 14% on easy large, 25% on normal and hard medium, and 18% on normal and hard large.
 - **Three stages per difficulty** (`STAGES_PER_DIFFICULTY` in `gameSettings.ts`). Clearing all three is finishing the game on that difficulty. The owner chose each of these over the alternatives:
-  - **Every stage starts fresh:** a new board and door, the difficulty's usual enemy lineup and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
+  - **Every stage starts fresh:** a new board and door, the same enemy lineup (the difficulty's, for the grid size) and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
   - **A cleared stage** shows "STAGE n CLEAR" with NEXT STAGE. The HUD shows `STAGE n/3`.
   - **A game over on any stage** goes back to stage 1: PLAY AGAIN restarts the difficulty, and `nextStage()` refuses to move on after a loss.
   - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1).
@@ -205,7 +233,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   | COMPLETIONIST | unlock all ten others |
 
   - "One game" means a single stage. The heart doesn't count as a power-up.
-  - FULL BESTIARY counts across games because no stage has all three types (easy: slimes; normal: slimes and an imp; hard: imps and ghosts); the owner chose that over changing a lineup.
+  - FULL BESTIARY counts across games. The owner chose that back when no stage had all three types. Most lineups now have all three, but easy on the small and medium boards still has no ghost, so it keeps counting across games.
   - Progress saved before achievements existed unlocks them on the next visit (quietly, no pop-up).
   - Once unlocked, always unlocked: RESET PROGRESS doesn't take any back, and there's no reset for achievements.
   - An unlock shows a small pop-up in the top-right corner with a chime; the owner asked for it to be discreet.
@@ -230,6 +258,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.
+- **Enemy lineups:** `test/gameSettings.test.ts` pins the owner's table exactly and the rules around it: more enemies on bigger boards, a harder difficulty never fewer, every lineup fitting its spawn points. `test/bomberman.test.tsx` checks the screen draws each of the nine lineups in each type's art. `test/gridGeneration.test.ts` covers the spawn points and pockets. Its trick is `makeGrid(cols, rows, 1, n, () => 0)`, which puts a crate on every tile allowed one, so whatever is left open was kept clear on purpose.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
 - `test/PixelSprite.test.tsx` covers how sprites *move*, which the size checks can't see.
   - `AnimatedPixelSprite`'s strip (frames side by side behind a one-frame window), one step per frame over `durationMs`, looping versus `loop={false}` (once, holding the last frame), and `paused`. Note that `paused` draws the first frame still; it doesn't freeze mid-animation.
@@ -241,5 +270,6 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 
 - **Lint:** 21 known problems: 17 `react-hooks/refs` (the ref-mirror idiom above; the exit door's `doorRef` mirror is the 17th), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
 - **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
+- **Desktop app:** unsigned (SmartScreen warning), portable only (no installer or auto-update yet), Windows x64 only. npm's install-script allowlist blocks `electron-winstaller`'s install script; that package is only for Squirrel installers, which aren't used.
 - **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.
 - `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/bomb svg/bomb.jfif` and `public/icons.svg` are Vite-template leftovers that nothing references.

@@ -5,6 +5,7 @@ import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
 import { NO_PROGRESS } from "../src/progress";
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, NO_ACHIEVEMENTS } from "../src/achievements";
 import { ACHIEVEMENT_ICONS } from "../src/pixelArt";
+import { FULLSCREEN_KEYS } from "../src/desktop";
 import { ACHIEVEMENT_LIST_H } from "../src/layout";
 
 // The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
@@ -19,9 +20,17 @@ vi.mock("../src/sfx", () => ({
 }));
 import { playSfx, setSoundEnabled, unlockAudio } from "../src/sfx";
 
+// A browser by default; a test can switch to being the Windows desktop app.
+const desktop = vi.hoisted(() => ({ app: false }));
+vi.mock("../src/desktop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/desktop")>()),
+  isDesktopApp: () => desktop.app,
+}));
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  desktop.app = false;
 });
 
 function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) {
@@ -408,6 +417,23 @@ describe("controls", () => {
     expect(onChangeSettings).not.toHaveBeenCalled();
     expect(onPlay).not.toHaveBeenCalled();
     expect(onExit).not.toHaveBeenCalled();
+  });
+
+  // A browser tab's F11 is the browser's own, so the list only claims the key where the game handles it.
+  it("in a browser, lists no fullscreen key", () => {
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    expect(screen.queryByText("FULLSCREEN")).toBeNull();
+  });
+
+  it("in the desktop app, lists the fullscreen keys last", () => {
+    desktop.app = true;
+    renderMenu();
+    fireEvent.click(screen.getByText("CONTROLS"));
+    const row = screen.getByText("FULLSCREEN").parentElement!;
+    expect(row.textContent).toBe(`FULLSCREEN${FULLSCREEN_KEYS}`);
+    const labels = [...row.parentElement!.children].map((r) => r.firstElementChild?.textContent);
+    expect(labels.filter(Boolean).at(-1)).toBe("FULLSCREEN");
   });
 });
 

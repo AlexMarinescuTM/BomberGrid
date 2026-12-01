@@ -2,9 +2,9 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
 import { BOMB_FUSE_MS, DEATH_ANIM_MS } from "../src/bomberman.types";
-import { DEFAULT_SETTINGS } from "../src/gameSettings";
+import { DEFAULT_SETTINGS, DIFFICULTIES } from "../src/gameSettings";
 import { AnimatedPixelSprite, PixelSprite, SPRITE_STRIP_KEYFRAMES } from "../src/PixelSprite";
-import { BOMB_FUSE_FRAMES, ENEMY_COLORS, PLAYER_COLORS, PLAYER_IDLE_FRAMES, spriteRuns } from "../src/pixelArt";
+import { BOMB_FUSE_FRAMES, ENEMY_COLORS, ENEMY_IDLE_FRAMES, PLAYER_COLORS, PLAYER_IDLE_FRAMES, spriteRuns } from "../src/pixelArt";
 
 // AnimatedPixelSprite plays every animated sprite in the game: the hero's and
 // the enemies' idle loops, and the bomb's fuse. It works sprite-sheet style --
@@ -199,7 +199,9 @@ describe("on the game screen", () => {
   });
 
   it("stops a burning enemy's idle animation", () => {
-    // normal's lineup is two slimes and an imp; set the first slime burning
+    // the default lineup starts with a slime; set that one burning
+    const lineup = DIFFICULTIES[DEFAULT_SETTINGS.difficulty].enemies[DEFAULT_SETTINGS.gridSize];
+    expect(lineup[0]).toBe("slime");
     vi.mocked(makeEnemies).mockImplementation((grid, kinds) =>
       realGeneration
         .makeEnemies(grid, kinds)
@@ -207,7 +209,8 @@ describe("on the game screen", () => {
     );
     const { container } = renderGame();
     const slimes = drawnIn(container, ENEMY_COLORS.e);
-    // the living slime's strip of idle frames, plus the burning one's single still frame
-    expect(slimes).toHaveLength(4 + 1);
+    // each living slime's strip of idle frames, plus the burning one's single still frame
+    const living = lineup.filter((k) => k === "slime").length - 1;
+    expect(slimes).toHaveLength(living * ENEMY_IDLE_FRAMES.length + 1);
   });
 });

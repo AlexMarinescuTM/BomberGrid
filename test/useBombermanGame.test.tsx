@@ -137,8 +137,8 @@ describe("menu-selected settings", () => {
     expect(result.current.lives).toBe(DIFFICULTIES.normal.lives);
     // these test enemies are all Type 1, so they walk at the difficulty's own pace
     expect(result.current.enemies[0].moveMs).toBe(DIFFICULTIES.normal.enemyMoveMs);
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance);
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.medium.cols, GRID_SIZES.medium.rows, GRID_SIZES.medium.crateChance, DIFFICULTIES.normal.enemies.medium.length);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.normal.enemies.medium);
   });
 
   it("passes the selected grid size to makeGrid, at mount and again on restart", () => {
@@ -149,11 +149,11 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "large", difficulty: "normal" })
     );
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.normal.enemies.large.length);
 
     vi.mocked(makeGrid).mockClear();
     act(() => result.current.restart());
-    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance);
+    expect(makeGrid).toHaveBeenCalledWith(GRID_SIZES.large.cols, GRID_SIZES.large.rows, GRID_SIZES.large.crateChance, DIFFICULTIES.normal.enemies.large.length);
   });
 
   it("passes the selected difficulty's enemy types to makeEnemies, at mount and on restart", () => {
@@ -164,11 +164,34 @@ describe("menu-selected settings", () => {
     const { result } = renderHook(() =>
       useBombermanGame({ gridSize: "medium", difficulty: "hard" })
     );
-    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemies);
+    expect(makeEnemies).toHaveBeenCalledWith(grid, DIFFICULTIES.hard.enemies.medium);
 
     vi.mocked(makeEnemies).mockClear();
     act(() => result.current.restart());
-    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies);
+    expect(makeEnemies).toHaveBeenCalledWith(expect.anything(), DIFFICULTIES.hard.enemies.medium);
+  });
+
+  it("takes the lineup for the grid size too, and builds each board with room for all of it", () => {
+    // the same difficulty on each board: a different lineup, and makeGrid told
+    // how many enemies to keep spawn pockets clear for, on every stage
+    for (const gridSize of ["small", "medium", "large"] as const) {
+      const lineup = DIFFICULTIES.easy.enemies[gridSize];
+      const { cols, rows, crateChance } = GRID_SIZES[gridSize];
+      vi.mocked(makeGrid).mockReset().mockReturnValue(testGrid([{ x: 1, y: 1 }]));
+      vi.mocked(makeEnemies).mockReset().mockReturnValue(testEnemies());
+
+      const { result, unmount } = renderHook(() => useBombermanGame({ gridSize, difficulty: "easy" }));
+      expect(makeGrid).toHaveBeenLastCalledWith(cols, rows, crateChance, lineup.length);
+      expect(makeEnemies).toHaveBeenLastCalledWith(expect.anything(), lineup);
+
+      act(() => result.current.restart());
+      expect(makeGrid).toHaveBeenLastCalledWith(cols, rows, crateChance, lineup.length);
+      expect(makeEnemies).toHaveBeenLastCalledWith(expect.anything(), lineup);
+      unmount();
+    }
+    // and they really are different lineups
+    const counts = (["small", "medium", "large"] as const).map((s) => DIFFICULTIES.easy.enemies[s].length);
+    expect(new Set(counts).size).toBe(3);
   });
 
   it("starts (and restarts) with the selected difficulty's life total", () => {
