@@ -26,6 +26,7 @@ import { ACHIEVEMENTS, achievementProgress, isUnlocked } from "./achievements";
 import type { Achievement, AchievementSave } from "./achievements";
 import { PixelSprite } from "./PixelSprite";
 import MenuBackdrop from "./MenuBackdrop";
+import { FULLSCREEN_KEYS, isDesktopApp } from "./desktop";
 
 /**
  * Every menu button -- PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS, EXIT and each
@@ -148,11 +149,12 @@ function MenuRow({ children }: { children: ReactNode }) {
 
 const rowLabelStyle: CSSProperties = { fontSize: 9, color: PAL.uiDim, letterSpacing: 1 };
 
-/** The controls list: each action, and the keys that do it. */
+/** The controls list: each action, and the keys that do it, plus fullscreen in the desktop app. */
 function ControlsPanel({ onBack }: { onBack: () => void }) {
+  const rows = isDesktopApp() ? [...CONTROLS, { action: "FULLSCREEN", keys: FULLSCREEN_KEYS }] : CONTROLS;
   return (
     <SubScreen title="CONTROLS" onBack={onBack}>
-      {CONTROLS.map(({ action, keys }) => (
+      {rows.map(({ action, keys }) => (
         <MenuRow key={action}>
           <span style={rowLabelStyle}>{action}</span>
           <span style={{ fontSize: 10, color: PAL.gold }}>{keys}</span>

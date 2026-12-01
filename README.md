@@ -15,7 +15,11 @@ npm run dev
 
 `npm run dev` starts the Vite dev server and prints a local URL (typically `http://localhost:5173`) — open it in a browser to play.
 
-**Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, M to mute and unmute, Esc to quit to the menu. The same list is under CONTROLS in the main menu. Grid size, difficulty and sound are under OPTIONS, and PROGRESS shows how many stages you've cleared on each difficulty (saved in your browser). ACHIEVEMENTS lists the eleven achievements, locked and unlocked; hover over one to see how to get it. Unlocking one shows a small pop-up with a chime.
+### Windows desktop app
+
+`npm run package` builds a stand-alone `release/BomberGrid.exe` (Electron, about 105 MB). It needs no install: copy it anywhere and run it. It isn't code-signed, so the first time Windows SmartScreen may warn about it; choose **More info → Run anyway**. In the app, F11 or Alt+Enter toggles fullscreen and EXIT closes it. Its progress and achievements are saved apart from the browser version's. `npm run app` builds the game and opens it in the desktop window without packaging.
+
+**Controls:** Arrow keys / WASD to move, Space to place a bomb, P to pause and resume, M to mute and unmute, Esc to quit to the menu. The same list is under CONTROLS in the main menu. Grid size, difficulty and sound are under OPTIONS, and PROGRESS shows how many stages you've cleared on each difficulty (saved in your browser). ACHIEVEMENTS lists the eleven achievements, locked and unlocked, each with what it takes to earn it. Unlocking one shows a small pop-up with a chime.
 
 **Goal:** one crate on every board hides the exit door. Blow it open, defeat every enemy so the door unlocks, then walk through it to clear the stage. Clear all 3 stages to finish the game on that difficulty; a game over sends you back to stage 1.
 
@@ -27,6 +31,8 @@ npm run dev
 | `npm run preview` | Serves that production build locally |
 | `npm test` | Runs the test suite (Vitest) |
 | `npm run lint` | Runs ESLint |
+| `npm run app` | Builds the game and opens it in the Windows desktop window |
+| `npm run package` | Builds the portable Windows app, `release/BomberGrid.exe` |
 
 ## Branches
 

@@ -33,6 +33,12 @@ jobs:
     name: tests-and-build
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # The desktop app's Electron is a dev dependency, and installing it
+      # normally downloads its ~100MB runtime. Nothing here runs it: the tests
+      # and the typecheck only need its type definitions, which come with the
+      # npm package. Packaging the .exe is done locally (npm run package).
+      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
 

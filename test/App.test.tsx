@@ -34,6 +34,13 @@ vi.mock("../src/gridGeneration", async (importOriginal) => {
     chooseDoorTile: vi.fn(real.chooseDoorTile),
   };
 });
+// A browser by default; a test can switch to being the Windows desktop app.
+const desktop = vi.hoisted(() => ({ app: false }));
+vi.mock("../src/desktop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../src/desktop")>()),
+  isDesktopApp: () => desktop.app,
+}));
+
 import { chooseDoorTile, makeEnemies, makeGrid } from "../src/gridGeneration";
 import { playSfx, setSoundEnabled } from "../src/sfx";
 
@@ -52,6 +59,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  desktop.app = false;
 });
 
 function pressKey(key: string) {
@@ -573,5 +581,24 @@ describe("exit screen", () => {
     click("BACK TO MENU");
 
     expect(onMenu()).toBe(true);
+  });
+
+  it("in a browser, EXIT doesn't try to close anything (a tab can't close itself)", () => {
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    render(<App />);
+    click("EXIT");
+    expect(close).not.toHaveBeenCalled();
+    close.mockRestore();
+  });
+
+  // Closing the desktop app's only window ends the app (electron/main.ts).
+  it("in the desktop app, EXIT really quits: it closes the window instead of showing the thanks screen", () => {
+    desktop.app = true;
+    const close = vi.spyOn(window, "close").mockImplementation(() => {});
+    render(<App />);
+    click("EXIT");
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/THANKS FOR/)).toBeNull();
+    close.mockRestore();
   });
 });

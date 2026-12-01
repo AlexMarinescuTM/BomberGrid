@@ -1,14 +1,20 @@
 {
   "name": "bomber-grid",
+  "productName": "Bomber Grid",
   "private": true,
   "version": "0.0.0",
+  "description": "Bomber Grid: a grid-based bomb-dropping arcade game.",
+  "main": "dist-electron/main.js",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "app:build": "npm run build && vite build --config vite.electron.config.ts",
+    "app": "npm run app:build && electron .",
+    "package": "npm run app:build && electron-builder --win portable"
   },
   "dependencies": {
     "@fontsource/press-start-2p": "^5.3.0",
@@ -26,6 +32,8 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.4",
     "babel-plugin-react-compiler": "^1.0.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
     "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.3",
@@ -35,5 +43,31 @@
     "typescript-eslint": "^8.65.0",
     "vite": "^8.2.0",
     "vitest": "^4.1.12"
+  },
+  "build": {
+    "appId": "game.bombergrid.desktop",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "!node_modules/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "BomberGrid.exe"
+    }
   }
 }
