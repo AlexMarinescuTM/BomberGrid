@@ -8,8 +8,8 @@ import type { DifficultyId } from "./gameSettings";
 // never lowers it. Clearing all STAGES_PER_DIFFICULTY is finishing the game
 // on that difficulty.
 //
-// Saved in this browser's localStorage, so it is still there next visit. It
-// is the only thing the game saves; the menu settings are not. Several tabs
+// Saved in this browser's localStorage, so it is still there next visit, next
+// to the achievements (achievements.ts); the menu settings are not saved. Several tabs
 // share the one save, so a tab applies each new clear to the save as it
 // stands now, never to its own possibly stale copy (see App.tsx).
 // ---------------------------------------------------------------------------
@@ -40,7 +40,7 @@ export const isDifficultyComplete = (progress: Progress, difficulty: DifficultyI
   progress[difficulty] >= STAGES_PER_DIFFICULTY;
 
 /** localStorage, or null where there is none or it refuses access (private windows, blocked storage). */
-function browserStorage(): Storage | null {
+export function browserStorage(): Storage | null {
   try {
     return typeof window === "undefined" ? null : window.localStorage;
   } catch {

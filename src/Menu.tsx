@@ -10,6 +10,7 @@ import {
 } from "./gameSettings";
 import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
+  ACHIEVEMENT_LIST_H,
   FRAME_GAP,
   FRAME_PADDING,
   SCREEN_HEIGHT,
@@ -17,13 +18,17 @@ import {
   TITLE_H,
   UI_LINE_HEIGHT,
 } from "./layout";
-import { PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { ACHIEVEMENT_ICONS, PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
 import { isDifficultyComplete } from "./progress";
 import type { Progress } from "./progress";
 import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
+import { ACHIEVEMENTS, achievementProgress, isUnlocked } from "./achievements";
+import type { Achievement, AchievementSave } from "./achievements";
+import { PixelSprite } from "./PixelSprite";
+import MenuBackdrop from "./MenuBackdrop";
 
 /**
- * Every menu button -- PLAY, PROGRESS, OPTIONS, CONTROLS, EXIT and each
+ * Every menu button -- PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS, EXIT and each
  * screen's BACK -- is lettered the same and sized the same, only coloured
  * differently. Sized up from the in-game overlay buttons so the column fills
  * the menu's frame rather than floating small in the middle of it.
@@ -278,6 +283,101 @@ function ProgressPanel({
   );
 }
 
+/**
+ * Every achievement, one under the other, laid out like a game store's list:
+ * the icon on the left, the name on top beside it, and a few words underneath
+ * on what to do. A locked one is greyed, and a counted one that isn't done yet
+ * shows how far along it is on the right (7/25 kills, say).
+ */
+function AchievementsPanel({
+  achievements,
+  progress,
+  onBack,
+}: {
+  achievements: AchievementSave;
+  progress: Progress;
+  onBack: () => void;
+}) {
+  const unlockedCount = ACHIEVEMENTS.filter((a) => isUnlocked(achievements, a.id)).length;
+
+  return (
+    <SubScreen title="ACHIEVEMENTS" onBack={onBack}>
+      <span style={{ fontSize: 9, color: PAL.uiDim, textAlign: "center", letterSpacing: 1 }}>
+        {unlockedCount}/{ACHIEVEMENTS.length} UNLOCKED
+      </span>
+      {/* focusable, so the keyboard can scroll it too */}
+      <div
+        role="list"
+        aria-label="Achievements"
+        tabIndex={0}
+        style={{
+          height: ACHIEVEMENT_LIST_H,
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          paddingRight: 6,
+          scrollbarWidth: "thin",
+          scrollbarColor: `${PAL.panelHi} ${PAL.panelLo}`,
+          outline: "none",
+        }}
+      >
+        {ACHIEVEMENTS.map((a) => (
+          <AchievementRow
+            key={a.id}
+            achievement={a}
+            unlocked={isUnlocked(achievements, a.id)}
+            count={achievementProgress(a.id, achievements, progress)}
+          />
+        ))}
+      </div>
+    </SubScreen>
+  );
+}
+
+/** One achievement's row: its icon, then its name over its description, and how far along it is. */
+function AchievementRow({
+  achievement,
+  unlocked,
+  count,
+}: {
+  achievement: Achievement;
+  unlocked: boolean;
+  count: { have: number; need: number } | null;
+}) {
+  const icon = ACHIEVEMENT_ICONS[achievement.id];
+  return (
+    <div
+      role="listitem"
+      aria-label={`${achievement.name}, ${unlocked ? "unlocked" : "locked"}`}
+      style={{
+        ...panelStyle(),
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "6px 12px 6px 6px",
+        flexShrink: 0,
+      }}
+    >
+      {/* 16x16 art at 32px: a clean 2x */}
+      <PixelSprite rows={icon.rows} palette={unlocked ? icon.palette : icon.locked} size={32} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 7, flex: 1, minWidth: 0 }}>
+        <span style={{ fontSize: 10, letterSpacing: 1, color: unlocked ? PAL.gold : PAL.uiDim }}>
+          {achievement.name}
+        </span>
+        <span style={{ fontSize: 8, letterSpacing: 1, color: unlocked ? PAL.ui : PAL.uiDim }}>
+          {achievement.description}
+        </span>
+      </div>
+      {!unlocked && count && (
+        <span aria-label="progress" style={{ fontSize: 8, color: PAL.gold, flexShrink: 0 }}>
+          {count.have}/{count.need}
+        </span>
+      )}
+    </div>
+  );
+}
+
 /** The settings: board size, difficulty and sound. */
 function OptionsPanel({
   settings,
@@ -421,10 +521,11 @@ function withClick(fn: () => void): () => void {
 }
 
 /** Which of the menu's screens is showing: its main buttons, or one of the screens they open. */
-type MenuView = "main" | "progress" | "options" | "controls";
+type MenuView = "main" | "progress" | "achievements" | "options" | "controls";
 
 export default function Menu({
   progress,
+  achievements,
   onResetProgress,
   settings,
   onChangeSettings,
@@ -434,6 +535,8 @@ export default function Menu({
   onExit,
 }: {
   progress: Progress;
+  /** What the ACHIEVEMENTS screen shows. */
+  achievements: AchievementSave;
   /** Wipes the saved progress back to nothing, after the player has confirmed it. */
   onResetProgress: () => void;
   settings: GameSettings;
@@ -467,10 +570,17 @@ export default function Menu({
         boxSizing: "border-box",
         imageRendering: "pixelated",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
+        // the backdrop below fills this box, under the title and the buttons
+        position: "relative",
+        overflow: "hidden",
       }}
     >
+      <MenuBackdrop />
+
       <h1
         style={{
+          position: "relative",
+          zIndex: 1,
           fontSize: 16,
           height: TITLE_H,
           lineHeight: `${TITLE_H}px`,
@@ -488,6 +598,8 @@ export default function Menu({
           under the title. */}
       <div
         style={{
+          position: "relative",
+          zIndex: 1,
           flex: 1,
           minHeight: 0,
           display: "flex",
@@ -500,6 +612,8 @@ export default function Menu({
       >
         {view === "progress" ? (
           <ProgressPanel progress={progress} onResetProgress={onResetProgress} onBack={backToMain} />
+        ) : view === "achievements" ? (
+          <AchievementsPanel achievements={achievements} progress={progress} onBack={backToMain} />
         ) : view === "options" ? (
           <OptionsPanel
             settings={settings}
@@ -518,6 +632,10 @@ export default function Menu({
 
             <button onClick={withClick(() => setView("progress"))} style={panelButtonStyle(PAL.ui)}>
               PROGRESS
+            </button>
+
+            <button onClick={withClick(() => setView("achievements"))} style={panelButtonStyle(PAL.ui)}>
+              ACHIEVEMENTS
             </button>
 
             <button onClick={withClick(() => setView("options"))} style={panelButtonStyle(PAL.ui)}>

@@ -32,6 +32,7 @@ import { POWERUP_LABEL, secondsLeft } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
 import {
   BLAST_COLORS,
+  BLAST_FILL,
   BLAST_ICON_SPRITE,
   BLAST_SPRITE,
   BOMB_COLORS,
@@ -69,15 +70,15 @@ import {
   panelStyle,
   wallTileStyle,
 } from "./pixelArt";
-import { AnimatedPixelSprite, PixelSprite } from "./PixelSprite";
+import { AnimatedPixelSprite, PixelSprite, SPRITE_STRIP_KEYFRAMES } from "./PixelSprite";
+import type { AchievementEvent } from "./achievements";
+import { useAchievementTracker } from "./useAchievementTracker";
 
 // Everything standing on the board is 32x32 art, drawn at a whole multiple of
 // that so every pixel lands on a whole screen pixel, and centred in the tile by
 // an inset that is itself a whole number -- see spritePxFor and cellSizeFor in
 // layout.ts, which is where the tile size for each grid comes from.
 
-// Hard-banded fireball -- concentric rings with no soft falloff anywhere.
-const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
 
 /**
  * The "BOMBER GRID" title's lettering, shared with the PAUSED label so the two
@@ -284,6 +285,7 @@ export default function Bomberman({
   audioSettings,
   onChangeAudioSettings,
   onStageCleared,
+  onAchievementEvent,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
@@ -292,6 +294,8 @@ export default function Bomberman({
   onChangeAudioSettings: (next: AudioSettings) => void;
   /** Told the stage number each time one is cleared, for the menu's progress. */
   onStageCleared?: (stage: number) => void;
+  /** Told about kills and power-up feats, for the achievements (see useAchievementTracker). */
+  onAchievementEvent?: (event: AchievementEvent) => void;
 }) {
   const {
     grid,
@@ -329,6 +333,9 @@ export default function Bomberman({
   useEffect(() => {
     if (status === "won") onStageCleared?.(stage);
   }, [status, stage, onStageCleared]);
+
+  // kills and power-up feats, for the achievements
+  useAchievementTracker({ enemies, activePowerUps, roundKey }, onAchievementEvent);
 
   // The grid's own shape drives layout rather than the fixed COLS/ROWS
   // constants, since the menu's grid-size choice can make it any size.
@@ -1092,12 +1099,8 @@ export default function Bomberman({
           100% { opacity: 0; transform: translate(var(--sx), var(--sy)) rotate(var(--sr)) scaleX(0.18); }
         }
 
-        /* Sprite-sheet stepping: the strip is frames*size wide, so -100% of its
-           own width divided into steps(frames) lands exactly one frame per step. */
-        @keyframes px-sprite-strip {
-          from { transform: translateX(0); }
-          to   { transform: translateX(-100%); }
-        }
+        /* sprite-sheet stepping, shared with the menu (see PixelSprite.tsx) */
+        ${SPRITE_STRIP_KEYFRAMES}
 
         /* invincible: the classic hard-flashing shield blink */
         @keyframes px-invincible {

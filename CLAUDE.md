@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is five pre-synthesized WAV clips. Node 22+.
+Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is six pre-synthesized WAV clips. Node 22+.
 
 ## Commands
 
@@ -56,13 +56,17 @@ Notes:
 
 ### Screens and layout
 
-`App.tsx` switches between three screens (`Menu`, `Bomberman`, an exit screen) inside `GameShell`. Every screen is a fixed **800×600** (`layout.ts`); `GameShell` scales that one screen to the window by a whole-number factor so the pixel art stays crisp. Nothing measures the DOM or the viewport: every chrome row has a declared height, and the board gets exactly what's left. The grid-size setting changes **tile size, not window size** (`cellSizeFor`).
+`App.tsx` switches between three screens (`Menu`, `Bomberman`, an exit screen) inside `GameShell`. Every screen is a fixed **800×600** (`layout.ts`); `GameShell` scales that one screen to the window by a whole-number factor so the pixel art stays crisp. Nothing measures the DOM or the viewport: every chrome row has a declared height, and the board gets exactly what's left. The grid-size setting changes **tile size, not window size** (`cellSizeFor`). `App` also draws the achievement pop-up over whichever screen is up (see "Achievements" below), positioned on `GameShell`'s screen box.
 
 **The menu** (`Menu.tsx`):
-- The main buttons are PLAY, PROGRESS, OPTIONS, CONTROLS and EXIT. Each of the middle three opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
-- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below).
+- The main buttons are PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS and EXIT. Each of the middle four opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
+- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, one under the other, in a Steam-style layout (the owner's request).
+  - Each row has its icon on the left, its name on top beside it, and a few-word `description` underneath. A locked one shows its icon greyed. A counted one that isn't done yet shows how far along it is on the right (`7/25`).
+  - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`). It's focusable, so the keyboard can scroll it too.
+  - There is no hover tooltip any more: everything it showed is on the row.
+- **The menu's background is alive** (`MenuBackdrop.tsx` draws it; `menuBackdropScene.ts` says what goes where), behind every menu screen: an indigo gradient with the board's 32px grid faintly over it, bombs pulsing and going off in the game's plus-shaped blast (with sparks) around the edges, and the hero and all three enemy types drifting across behind the buttons. It's pure CSS animation (no timers, state or frame loop), hidden from screen readers and the mouse, at `zIndex` 0 under the title and the buttons' column (both `zIndex` 1; the buttons and panels are opaque, so things pass behind them). Positions and rhythms are fixed (`MENU_BOOMS`, `MENU_FLYERS`), each bomb on its own period so the pattern drifts. `prefers-reduced-motion` hides everything that moves and keeps the colour. The game and exit screens keep the plain dark.
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
-- **Progress is the one thing saved.** Settings are not saved.
+- **Progress and achievements are saved; settings are not.** The rest of this list is about progress; achievements follow the same rules (see "Achievements").
   - `App` loads progress from `localStorage` on start.
   - When `Bomberman` reports a cleared stage through `onStageCleared`, `App` saves only if that stage is a new best for the difficulty.
   - **Several tabs share the one save.** A clear is applied to the save as it stands now (re-read with `loadProgress()`), never to the tab's own copy, so it can't wipe another tab's progress or undo its reset. A `storage` event listener keeps the menu in step with other tabs.
@@ -74,7 +78,7 @@ Notes:
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`, `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress).
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts`, `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
 
 ### Conventions the hook depends on (read before changing it)
 
@@ -90,15 +94,31 @@ Notes:
 
 ### Sound
 
-`sfx.ts` plays the WAVs in `src/assets/sfx/` through Web Audio. Clips decode at module load. `unlockAudio()` must run inside a user gesture, so every menu button calls it. Muting is enforced only inside `sfx.ts` (`setSoundEnabled`), so callers just call `playSfx()`. Without Web Audio (jsdom, some tabs) everything no-ops. There is no generator script for the clips; they are committed assets. Background music was removed on purpose.
+`sfx.ts` plays the WAVs in `src/assets/sfx/` through Web Audio. Clips decode at module load. `unlockAudio()` must run inside a user gesture, so every menu button calls it. Muting is enforced only inside `sfx.ts` (`setSoundEnabled`), so callers just call `playSfx()`. Without Web Audio (jsdom, some tabs) everything no-ops. There is no generator script for the clips; they are committed assets. (`achievement.wav`, the unlock chime, was synthesized offline the same way: a rising G5–C6–E6–G6 arpeggio onto a held C7, a pulse wave softened with a triangle, mono 16-bit 44.1kHz like the rest.) Background music was removed on purpose.
+
+### Achievements
+
+- **`achievements.ts`** (pure, unit-tested) holds the eleven achievements in screen order (`ACHIEVEMENTS`: id, name, and a few-word `description` built from the game's own labels and numbers, at most 7 words and 32 characters so it fits one line; a test enforces that), the save (`AchievementSave`: unlocked ids in unlock order, the lifetime kill count, the enemy types ever killed) under the `localStorage` key `bomber-grid:achievements`, and the rules: `recordKill`, `unlockEarned` (unlocks whatever the saved data and progress now earn, plus any ids it is handed, then COMPLETIONIST once all ten others are in; hands back the same object when nothing changed), `applyAchievementEvent`, `newlyUnlocked`, `achievementProgress` (the `37/50` on a locked row). A corrupt or blocked save just means none.
+- **Most are worked out from saved data**, not events: the clears from the progress, the kill goals from the count, FULL BESTIARY from the kinds. That is what makes a player's old progress unlock its achievements on their next visit.
+- **`useAchievementTracker`** (called by `bomberman.tsx`) watches the game's rendered state, so the hook's timing code is untouched. A kill is an enemy that is no longer `"alive"` (dead enemies stay in the list), reported once. A collected power-up is one in `activePowerUps` (the heart never is). Everything is tallied per round, keyed on `roundKey`, because "one stage" is the unit and enemy ids repeat between rounds. Enemies already down when a round is first seen don't count, which matters for tests that start with dead enemies.
+- **`App`** owns the save. Every event (`onAchievementEvent` from the game, and the stage clear it already gets) is applied to the save as it stands now (`loadAchievements()`), never the tab's copy, like progress; a `storage` listener follows other tabs. Newly unlocked ones queue for the pop-up. Retroactive unlocks at start-up are silent.
+- **`AchievementToast`** is the pop-up: top-right corner of the screen, above the title row and clear of the HUD, ignoring the mouse, `ACHIEVEMENT_TOAST_MS` (3.5s) with a slide in and out, the chime once per pop-up. One shows at a time, keyed by id. Its `onDone` must stay stable (`useCallback` in `App`), or every `App` render restarts its timer; a test pins that. It sits outside the game screen's `.px-frozen`, so it keeps going while the game is paused.
 
 ### Art
 
-All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images).
+All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen and the menu backdrop). A blast tile's fireball is `BLAST_FILL`, also shared by both.
 
 - **Three sizes of art:**
   - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
-  - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip.
+  - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip. Achievements have one icon each in `ACHIEVEMENT_ICONS`, each with its palette and a greyed `locked` palette made by `lockedPalette`. They're drawn at 32px (a clean 2×) on the ACHIEVEMENTS screen.
+    - The three stage clears are doorways that grow grander with the difficulty, so they differ in shape (even greyed), not just colour; the owner found one shared doorway too alike.
+      - `ROOKIE_DOOR_ICON`: a plain square-topped doorway in bronze.
+      - `RUNNER_DOOR_ICON`: the round stone arch in silver.
+      - `MASTER_DOOR_ICON`: that arch crowned, with a ruby, in gold.
+      - The metals are `MEDAL_COLORS`. A test pins that the three drawings and their silhouettes all differ.
+    - The kill goals climb from a squashed slime (`PEST_ICON`) to a skull, a pair of bombs and a full blast.
+    - TREASURE HUNTER is a chest, POWER TRIP a lightning bolt, and FULL BESTIARY a book.
+    - COMPLETIONIST keeps the trophy cup (`TROPHY_ICON_SPRITE`, the star's gold ramp), which the unlock pop-up also draws. `TROPHY_COLORS_LOCKED` is just `lockedPalette(TROPHY_COLORS)`.
   - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
 - **The 16-bit style** (everything follows it):
   - each material has its own 4–5 tone ramp, lit from the top-left
@@ -164,6 +184,26 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
     - While it asks, BACK and Escape cancel the question rather than leaving the screen.
     - The button is dimmed and disabled while nothing has been cleared.
   - The owner chose a PROGRESS screen behind its own button over showing it on the main menu, and stages-per-difficulty over a simple finished/not-finished mark.
+- **Achievements** (the names are the owner's picks, in this order; `achievements.ts`):
+
+  | Name | How |
+  |---|---|
+  | GRID ROOKIE / GRID RUNNER / GRID MASTER | clear all 3 stages on easy / normal / hard |
+  | PEST CONTROL / EXTERMINATOR / CHAIN REACTION / BIG BANG | 10 / 25 / 50 / 100 kills, added up over every game and saved |
+  | TREASURE HUNTER | collect a SHIELD, a BLAST and a KICK in a single stage (not necessarily active at once) |
+  | POWER TRIP | have all three active at the same time |
+  | FULL BESTIARY | kill a slime, an imp and a ghost, over any number of games |
+  | COMPLETIONIST | unlock all ten others |
+
+  - "One game" means a single stage. The heart doesn't count as a power-up.
+  - FULL BESTIARY counts across games because no stage has all three types (easy: slimes; normal: slimes and an imp; hard: imps and ghosts); the owner chose that over changing a lineup.
+  - Progress saved before achievements existed unlocks them on the next visit (quietly, no pop-up).
+  - Once unlocked, always unlocked: RESET PROGRESS doesn't take any back, and there's no reset for achievements.
+  - An unlock shows a small pop-up in the top-right corner with a chime; the owner asked for it to be discreet.
+  - The ACHIEVEMENTS screen is the owner's Steam-style design:
+    - a list, one under the other
+    - each achievement with its own icon on the left, its name top right and a few-word description bottom right
+    - locked ones greyed
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
@@ -175,6 +215,9 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - The settings are behind OPTIONS, so tests pick them with `inOptions(...)`, which opens OPTIONS, picks, and goes BACK.
   - `localStorage` is cleared before each test, so saved progress never leaks between tests.
   - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
+  - The achievement tests make a real kill: a fake board with one enemy sealed beside spawn (its only way out is the bomb's tile, and enemies never step on bombs), then Space, two steps south and the fuse. That describe runs on fake timers, unlike the rest of the file, and puts the real `makeGrid` back afterwards because the shared `beforeEach` only clears its calls.
+- `test/useAchievementTracker.test.tsx` drives the tracker with plain props (enemies going down, power-ups coming and going, new rounds), including under StrictMode. `test/AchievementToast.test.tsx` checks the chime plays once under StrictMode and the timing.
+- `test/MenuBackdrop.test.tsx` checks the menu background's contents (every character flying, each bomb's blast shape and sparks), that it stays behind and out of the way, that it carries its own keyframes, and the reduced-motion rule. What it looks like in motion was checked in a browser, not in tests.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.

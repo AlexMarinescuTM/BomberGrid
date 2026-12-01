@@ -3,6 +3,7 @@ import bombRumbleUrl from "./assets/sfx/bomb-rumble.wav";
 import pickupUrl from "./assets/sfx/pickup.wav";
 import kickUrl from "./assets/sfx/kick.wav";
 import clickUrl from "./assets/sfx/click.wav";
+import achievementUrl from "./assets/sfx/achievement.wav";
 
 // ---------------------------------------------------------------------------
 // Sound effects: short, synthesized 8-bit-style clips played through the Web
@@ -26,7 +27,7 @@ import clickUrl from "./assets/sfx/click.wav";
 // is invisible to them.
 // ---------------------------------------------------------------------------
 
-export type SfxKind = "bombBoom" | "bombRumble" | "pickup" | "kick" | "click";
+export type SfxKind = "bombBoom" | "bombRumble" | "pickup" | "kick" | "click" | "achievement";
 
 const SOURCES: Record<SfxKind, string> = {
   bombBoom: bombBoomUrl,
@@ -34,6 +35,8 @@ const SOURCES: Record<SfxKind, string> = {
   pickup: pickupUrl,
   kick: kickUrl,
   click: clickUrl,
+  // the rising chime under the unlock pop-up (AchievementToast)
+  achievement: achievementUrl,
 };
 
 /**

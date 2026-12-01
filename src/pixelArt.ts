@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { AchievementId } from "./achievements";
 import type { EnemyKind } from "./enemyKinds";
 
 // ---------------------------------------------------------------------------
@@ -52,6 +53,12 @@ export const PAL = {
   fire3: "#e8451f",
   smoke: "#6a6a80",
 } as const;
+
+/**
+ * One tile of blast: a hard-banded fireball, concentric rings with no soft
+ * falloff anywhere. The game's explosions and the menu's background both use it.
+ */
+export const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
 
 // --- sprites ---------------------------------------------------------------
 
@@ -1302,6 +1309,360 @@ export const HEART_COLORS_DIM: Record<string, string> = {
   d: "#433349",
   e: "#4c3b52",
   W: "#4c3b52",
+};
+
+/**
+ * An achievement: a two-handled cup on a stem and base, in the star's gold
+ * ramp, lit from the top-left. Shown on the ACHIEVEMENTS screen and in the
+ * unlock pop-up; a locked one is the same cup in TROPHY_COLORS_LOCKED.
+ */
+export const TROPHY_ICON_SPRITE = [
+  "................",
+  "..kkkkkkkkkkkK..",
+  "kkkeWdddcccbaKKK",
+  "k.kedddcccbbaK.K",
+  "k.kddddcccbbaK.K",
+  ".kkdddcccbbbaKK.",
+  "..kddcccccbbaK..",
+  "...kdccccbbaK...",
+  "....kdccbbaK....",
+  ".....kcbbaK.....",
+  "......kcaK......",
+  "......kcaK......",
+  ".....kdcbaK.....",
+  "...kdeddccbaK...",
+  "...kdcccbbbaK...",
+  "....KKKKKKKK....",
+] as const;
+
+export const TROPHY_COLORS: Record<string, string> = { ...STAR_COLORS };
+
+/** A locked achievement: the cup greyed by the same rule as every other achievement icon. */
+export const TROPHY_COLORS_LOCKED: Record<string, string> = lockedPalette(TROPHY_COLORS);
+
+// --- achievement icons -------------------------------------------------------
+// One icon per achievement, 16x16 like the HUD icons and drawn at 32px (a clean
+// 2x) on the ACHIEVEMENTS screen. Related ones share a shape: the three stage
+// clears are doorways growing grander, in bronze, silver and gold; the four kill
+// goals climb from a squashed slime to a skull, a pair of bombs and a full
+// blast. A locked achievement shows its icon greyed (lockedPalette).
+
+/**
+ * The stage clears: a doorway full of light for each difficulty, growing
+ * grander as it gets harder, so the three tell apart by shape as well as by
+ * metal. GRID ROOKIE's is a plain square-topped doorway...
+ */
+export const ROOKIE_DOOR_ICON = [
+  "................",
+  "...kkkkkkkkkk...",
+  "..keedddddddcK..",
+  "..kdadcccccaaK..",
+  "..kdbbbbbbbbaK..",
+  "..kdcaOOOOdcaK..",
+  "..kdcbOOOOdcaK..",
+  "..kdcbOOOOdcaK..",
+  "..kdcbYYYYdcaK..",
+  "..kdcaYYYYdcaK..",
+  "..kdcaYYYYdcaK..",
+  "..kdcaYXXYdcaK..",
+  "..kdcaYXXYdcaK..",
+  "..kdcaYXXYdbaK..",
+  "..kbaaYXXYbaaK..",
+  "...KKK....KKK...",
+] as const;
+
+/** ...GRID RUNNER's the round stone arch... */
+export const RUNNER_DOOR_ICON = [
+  "................",
+  ".....kkkkkk.....",
+  "....keddddcK....",
+  "...kedccccccK...",
+  "..kedcaaaaccbK..",
+  "..kdcaOOOObcbK..",
+  ".kedaOYYYYOccbK.",
+  ".kdcbOYYYYOdcaK.",
+  ".kdcaOYYYYOdcaK.",
+  ".kdcaOYXXYOdcaK.",
+  ".kdcaOYXXYOdcaK.",
+  ".kdcaOYXXYOdcaK.",
+  ".kdcaOYXXYOdcaK.",
+  ".kdcaOYXXYOcbaK.",
+  ".kbaaOYXXYObaaK.",
+  "..KKK......KKK..",
+] as const;
+
+/** ...and GRID MASTER's that arch crowned, a ruby set in the crown. */
+export const MASTER_DOOR_ICON = [
+  "....k..keK..k...",
+  "...keKkedcKkdK..",
+  "...keeedddddbK..",
+  "...kcccbRbbbaK..",
+  "....KKedddcKK...",
+  "...keedddccdcK..",
+  "..keddcccccccbK.",
+  "..kddcbaaacccaK.",
+  ".kedcbaOOOccbaK.",
+  ".kddcaOYYYdcbaK.",
+  ".kddcaOYYYdcbaK.",
+  ".kdccaOYYYdcbaK.",
+  ".kdccaOYXYdcbaK.",
+  ".kdcbaOYXYdcbaK.",
+  ".kbaaaOYXYbaaaK.",
+  "..KKKK....KKKK..",
+] as const;
+
+/** The doorway's light, the same in every metal. */
+const DOORWAY_LIGHT = { X: PAL.fire0, Y: "#ffe27a", O: "#f08a24" };
+
+/** The door frame's three metals: bronze for easy, silver for normal, gold for hard. */
+export const MEDAL_COLORS: Record<"bronze" | "silver" | "gold", Record<string, string>> = {
+  bronze: { K: "#1e0e04", k: "#4a2410", a: "#6e3818", b: "#9a5428", c: "#c87a3c", d: "#e8a466", e: "#ffd6a8", ...DOORWAY_LIGHT },
+  silver: { K: "#101420", k: "#2c3448", a: "#4a5468", b: "#6e7a92", c: "#9ca8bf", d: "#c8d2e4", e: "#f4f8ff", ...DOORWAY_LIGHT },
+  gold: { ...STAR_COLORS, ...DOORWAY_LIGHT, R: PAL.red }, // R: the ruby in the master's crown
+};
+
+/** PEST CONTROL: a slime, squashed flat, eyes crossed out. */
+export const PEST_ICON = [
+  "................",
+  "................",
+  "................",
+  "................",
+  ".....kkkkkk.....",
+  "....keddddcK....",
+  "...keeddddcbK...",
+  "..keeddcccccbK..",
+  ".keeKdKccKcKbbK.",
+  ".kdddKccccKcbaK.",
+  ".kddKcKccKcKaaK.",
+  ".kddcccccbcbaaK.",
+  "kedbaaKKKKaaaaaK",
+  "kbaaaaaaaaaaaaaK",
+  ".KKKKKKKKKKKKKK.",
+  "................",
+] as const;
+export const PEST_COLORS: Record<string, string> = {
+  K: "#1a0610", // outline on the shadow side, the eyes and mouth
+  k: "#5c1020", // outline on the lit side
+  a: "#7a1828", // deepest shade
+  b: "#9c2031", // shadow
+  c: "#d33b4c", // body
+  d: "#f26b78", // light
+  e: "#ffc0c7", // highlight
+};
+
+/** EXTERMINATOR: a skull. */
+export const SKULL_ICON = [
+  "................",
+  ".....kkkkkK.....",
+  "...kkdeeddcKK...",
+  "..kdeeddddccbK..",
+  ".kdeddddddcccbK.",
+  ".kddddddddccbbK.",
+  ".kdnnnddddnnnbK.",
+  ".kdnnnndcnnnnbK.",
+  ".kdnnnndcnnnnaK.",
+  ".kddnnddccnnbaK.",
+  "..kddddnnccbaK..",
+  "...kdccnncbbK...",
+  "...kcccccbbaK...",
+  "...kcncncncaK...",
+  "....KKKKKKKK....",
+  "................",
+] as const;
+export const SKULL_COLORS: Record<string, string> = {
+  K: "#1a1408", // outline on the shadow side
+  k: "#4a3e28", // outline on the lit side
+  a: "#6b5d44", // deepest shade
+  b: "#9c8b6a", // shadow
+  c: "#cbbb94", // bone
+  d: "#e8dcc0", // light
+  e: "#fffbea", // highlight
+  n: "#1a1408", // the sockets, nose and the gaps between the teeth
+};
+
+/** CHAIN REACTION: two bombs, a spark leaping from one fuse to the next. */
+export const CHAIN_ICON = [
+  "................",
+  ".......SYS......",
+  "...kuokYXY......",
+  "..keddcSYS...Y..",
+  ".keeddcbK...YX..",
+  ".kdddccbaKuo....",
+  ".kddccbadddcK...",
+  ".kcccbbeeddccK..",
+  ".kbbbaeedddccbK.",
+  "..KaaaddddccbaK.",
+  "...KKddddccbbaaK",
+  "....kccccccbaaaK",
+  ".....KccbbbaaaK.",
+  ".....kbbbaaaaaK.",
+  "......KKaaaaKK..",
+  "........KKKK....",
+] as const;
+export const CHAIN_COLORS: Record<string, string> = {
+  ...BOMB_COLORS, // the casings and caps
+};
+
+/** BIG BANG: a full blast, banded from a white-hot core like all the fire. */
+export const BIG_BANG_ICON = [
+  "................",
+  ".......KK.......",
+  "...KK.KRRK.KK...",
+  "..KRRKKSSKKRRK..",
+  "..KRSSSYYSSSRK..",
+  "...KSYYYYYYSK...",
+  "..KKSYXXXXYSKK..",
+  ".KRSYYXXXXYYSRK.",
+  ".KRSYYXXXXYYSRK.",
+  "..KKSYXXXXYSKK..",
+  "...KSYYYYYYSK...",
+  "..KRSSSYYSSSRK..",
+  "..KRRKKSSKKRRK..",
+  "...KK.KRRK.KK...",
+  ".......KK.......",
+  "................",
+] as const;
+export const BIG_BANG_COLORS: Record<string, string> = { ...BLAST_COLORS };
+
+/** TREASURE HUNTER: a chest, banded and locked in gold. */
+export const CHEST_ICON = [
+  "................",
+  "................",
+  "....kkkkkkkk....",
+  "..kkhedddddhKk..",
+  ".keWhdddddchdcK.",
+  ".kddhcccccchcaK.",
+  ".kdchcccccchbaK.",
+  ".kcahaaiiaahaaK.",
+  ".kkkkkkhgkkkkkK.",
+  ".kddhddggcchcaK.",
+  ".kddhcccccchbaK.",
+  ".kdchcccccchbaK.",
+  ".kdchcbbbbbhbaK.",
+  ".kbahaaaaaahaaK.",
+  "..KKKKKKKKKKKK..",
+  "................",
+] as const;
+export const CHEST_COLORS: Record<string, string> = {
+  K: PAL.brickInk, // outline on the shadow side
+  k: "#3a1c08", // outline on the lit side, the lid's seam
+  a: "#552a0c", // wood: deepest shade
+  b: PAL.brickLo, // wood: shadow
+  c: PAL.brickMid, // wood
+  d: "#d9843d", // wood: light
+  e: PAL.brickHi, // wood: highlight
+  g: "#7a5406", // gold: shadow
+  h: "#f0b81a", // gold
+  i: "#ffe066", // gold: light
+  W: "#ffffff", // glint
+};
+
+/** POWER TRIP: a lightning bolt. */
+export const BOLT_ICON = [
+  "........kedK....",
+  "........keaK....",
+  ".......kecK.....",
+  "......kedaK.....",
+  "......kebK......",
+  ".....kedbKkk....",
+  "....keedddecK...",
+  "....keddddcaK...",
+  "...kebbcccaK....",
+  "....KKKdcaK.....",
+  "......kdbK......",
+  "......kdaK......",
+  ".....keaK.......",
+  ".....kbK........",
+  "......K.........",
+  "................",
+] as const;
+export const BOLT_COLORS: Record<string, string> = {
+  K: "#04202e", // outline on the shadow side
+  k: "#0d4a63", // outline on the lit side
+  a: "#1a7aa0", // deepest shade
+  b: "#2fb0d8", // shadow
+  c: PAL.cyan, // bolt
+  d: "#a8ecff", // light
+  e: "#ffffff", // highlight
+};
+
+/** FULL BESTIARY: a closed book, its spine down the left, a slime on the cover. */
+export const BOOK_ICON = [
+  "................",
+  "..kkkkkkkkkK....",
+  ".kbeeeddddcaK...",
+  ".kbeddddddcaPK..",
+  ".kbdddRRddcaPK..",
+  ".kbddRRRRdcaPK..",
+  ".kbdRwRRwRcaPK..",
+  ".kbdRRRRRRcaPK..",
+  ".kbddrrrrdcaPK..",
+  ".kbdddddddcaPK..",
+  ".kbddddddccaPK..",
+  ".kbcccccccbaPK..",
+  ".kbaaaaaaaaaPK..",
+  "..KPpPpPpPpPpK..",
+  "...KKKKKKKKKKK..",
+  "................",
+] as const;
+export const BOOK_COLORS: Record<string, string> = {
+  K: "#12061c", // outline on the shadow side
+  k: "#2a0c42", // outline on the lit side
+  a: "#3d1460", // cover: deepest shade
+  b: "#5e2390", // cover: shadow, and the spine
+  c: "#8240bd", // cover
+  d: "#ad74e6", // cover: light
+  e: "#dcbcff", // cover: highlight
+  p: "#cfc3a4", // pages, in shadow
+  P: "#f4ecd6", // pages
+  R: "#d33b4c", // the slime
+  r: "#9c2031", // the slime, in shadow
+  w: "#ffffff", // its eyes
+};
+
+/**
+ * A locked achievement's look: every colour turned to a grey by its
+ * brightness, squeezed into a dim band and tinted cool like the panel, so the
+ * icon still reads but is plainly not won.
+ */
+export function lockedPalette(palette: Record<string, string>): Record<string, string> {
+  const hex = (n: number) => Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return Object.fromEntries(
+    Object.entries(palette).map(([key, color]) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+      const grey = 22 + (0.299 * r + 0.587 * g + 0.114 * b) * 0.52;
+      return [key, `#${hex(grey)}${hex(grey)}${hex(grey + 14)}`];
+    })
+  );
+}
+
+export type AchievementIcon = {
+  rows: readonly string[];
+  /** Unlocked: in colour. */
+  palette: Record<string, string>;
+  /** Locked: the same icon greyed. */
+  locked: Record<string, string>;
+};
+
+const achievementIcon = (rows: readonly string[], palette: Record<string, string>): AchievementIcon => ({
+  rows,
+  palette,
+  locked: lockedPalette(palette),
+});
+
+/** Each achievement's icon. COMPLETIONIST keeps the trophy. */
+export const ACHIEVEMENT_ICONS: Record<AchievementId, AchievementIcon> = {
+  clearEasy: achievementIcon(ROOKIE_DOOR_ICON, MEDAL_COLORS.bronze),
+  clearNormal: achievementIcon(RUNNER_DOOR_ICON, MEDAL_COLORS.silver),
+  clearHard: achievementIcon(MASTER_DOOR_ICON, MEDAL_COLORS.gold),
+  kills10: achievementIcon(PEST_ICON, PEST_COLORS),
+  kills25: achievementIcon(SKULL_ICON, SKULL_COLORS),
+  kills50: achievementIcon(CHAIN_ICON, CHAIN_COLORS),
+  kills100: achievementIcon(BIG_BANG_ICON, BIG_BANG_COLORS),
+  everyPowerUpCollected: achievementIcon(CHEST_ICON, CHEST_COLORS),
+  everyPowerUpActive: achievementIcon(BOLT_ICON, BOLT_COLORS),
+  everyEnemyKind: achievementIcon(BOOK_ICON, BOOK_COLORS),
+  everyAchievement: achievementIcon(TROPHY_ICON_SPRITE, TROPHY_COLORS),
 };
 
 /**
