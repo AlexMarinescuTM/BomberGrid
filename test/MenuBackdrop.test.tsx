@@ -1,7 +1,17 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import MenuBackdrop from "../src/MenuBackdrop";
-import { MENU_BACKGROUND, MENU_BOOMS, MENU_FLYERS } from "../src/menuBackdropScene";
+import {
+  CRATE_SHARD_END,
+  MENU_BACKGROUND,
+  MENU_BOOMS,
+  MENU_CRATES,
+  MENU_CRATE_BREAK_AT,
+  MENU_FLYERS,
+  MENU_TILE,
+  crateFlight,
+} from "../src/menuBackdropScene";
+import { crateShards } from "../src/crateBreaks";
 import Menu from "../src/Menu";
 import { NO_ACHIEVEMENTS } from "../src/achievements";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
@@ -83,18 +93,113 @@ describe("the menu's background", () => {
   // only in the game screen's stylesheet.
   it("brings its own keyframes, the sprites' idle animation included", () => {
     render(<MenuBackdrop />);
-    for (const name of ["px-sprite-strip", "px-menu-bomb", "px-menu-blast", "px-menu-spark", "px-menu-fly-right", "px-menu-fly-left", "px-menu-bob"]) {
+    for (const name of [
+      "px-sprite-strip",
+      "px-menu-bomb",
+      "px-menu-blast",
+      "px-menu-spark",
+      "px-menu-fly-right",
+      "px-menu-fly-left",
+      "px-menu-bob",
+      "px-menu-crate-fly",
+      "px-menu-crate-bob",
+      "px-menu-crate-blast",
+      "px-menu-crate-shard",
+      "px-menu-crate-chip",
+    ]) {
       expect(styleText()).toContain(`@keyframes ${name}`);
     }
+  });
+
+  it("writes its keyframe percentages cleanly, without floating-point leftovers", () => {
+    render(<MenuBackdrop />);
+    expect(styleText()).not.toMatch(/\d\.\d{3,}%/);
+    expect(styleText()).toContain(`${MENU_CRATE_BREAK_AT * 1000 / 10}%`);
   });
 
   it("holds still for players whose system asks for less motion", () => {
     render(<MenuBackdrop />);
     expect(styleText()).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.px-menu-backdrop \.px-menu-moving \{ display: none; \}/);
     // everything that moves carries the class that rule hides
-    for (const el of backdrop().querySelectorAll("[data-boom], [data-flyer]")) {
-      expect(el.classList.contains("px-menu-moving")).toBe(true);
+    const moving = backdrop().querySelectorAll("[data-boom], [data-flyer], [data-crate]");
+    expect(moving.length).toBe(MENU_BOOMS.length + MENU_FLYERS.length + MENU_CRATES.length);
+    for (const el of moving) expect(el.classList.contains("px-menu-moving")).toBe(true);
+  });
+});
+
+describe("the crates in the menu's background", () => {
+  const crates = () => [...backdrop().querySelectorAll<HTMLElement>("[data-crate]")];
+
+  it("drift in, and blow apart the way the game's crates do: a fireball, four pieces and chips of wood", () => {
+    render(<MenuBackdrop />);
+    expect(crates()).toHaveLength(MENU_CRATES.length);
+    crates().forEach((crate) => {
+      expect(crate.querySelectorAll("[data-crate-whole]")).toHaveLength(1);
+      expect(crate.querySelectorAll("[data-crate-shard]")).toHaveLength(4);
+      expect(crate.querySelectorAll("[data-crate-blast]")).toHaveLength(1);
+      expect(crate.querySelectorAll("[data-crate-chip]").length).toBeGreaterThan(0);
+    });
+  });
+
+  // The game's own break styles, each with its own shard paths.
+  it("break up along the game's shard paths, each crate a different way", () => {
+    render(<MenuBackdrop />);
+    expect(new Set(MENU_CRATES.map((c) => c.variant)).size).toBe(MENU_CRATES.length);
+    crates().forEach((crate, i) => {
+      const shards = [...crate.querySelectorAll<HTMLElement>("[data-crate-shard]")];
+      const paths = shards.map((s) => [s.style.getPropertyValue("--sx"), s.style.getPropertyValue("--sy")]);
+      expect(paths).toEqual(crateShards(MENU_CRATES[i].variant).map((s) => [`${s.sx}px`, `${s.sy}px`]));
+      for (const s of shards) expect(s.style.getPropertyValue("--end")).toBe(CRATE_SHARD_END[MENU_CRATES[i].variant]);
+    });
+  });
+
+  it("break into pieces that carry the crate's own art, each its own corner of it", () => {
+    render(<MenuBackdrop />);
+    for (const crate of crates()) {
+      const whole = crate.querySelector<HTMLElement>("[data-crate-whole]")!;
+      const shards = [...crate.querySelectorAll<HTMLElement>("[data-crate-shard]")];
+      for (const s of shards) expect(s.style.backgroundImage).toBe(whole.style.backgroundImage);
+      expect(new Set(shards.map((s) => s.style.backgroundPosition)).size).toBe(4);
     }
+  });
+
+  it("draw the fireball over the pieces, as the game does", () => {
+    render(<MenuBackdrop />);
+    for (const crate of crates()) {
+      const blast = crate.querySelector("[data-crate-blast]")!;
+      for (const s of crate.querySelectorAll("[data-crate-shard]")) {
+        expect(s.compareDocumentPosition(blast) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
+    }
+  });
+
+  it("come in from off-screen and stop where they blow up", () => {
+    for (const c of MENU_CRATES) {
+      const { from, to } = crateFlight(c);
+      expect(from < -MENU_TILE || from > SCREEN_WIDTH).toBe(true);
+      expect(to + MENU_TILE / 2).toBe(c.burstX);
+    }
+  });
+
+  // The title and the buttons' column, as drawn on the main menu.
+  const TITLE = { left: 290, right: 510, top: 10, bottom: 40 };
+  const BUTTONS = { left: 165, right: 635, top: 140, bottom: 500 };
+  const overlaps = (a: typeof TITLE, b: typeof TITLE) =>
+    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  it("blow up out in the open, clear of the title and the buttons", () => {
+    for (const c of MENU_CRATES) {
+      const tile = { left: c.burstX - MENU_TILE / 2, right: c.burstX + MENU_TILE / 2, top: c.y - MENU_TILE / 2, bottom: c.y + MENU_TILE / 2 };
+      expect(overlaps(tile, TITLE), `crate at ${c.burstX},${c.y} hits the title`).toBe(false);
+      expect(overlaps(tile, BUTTONS), `crate at ${c.burstX},${c.y} is behind the buttons`).toBe(false);
+      expect(tile.left).toBeGreaterThanOrEqual(0);
+      expect(tile.right).toBeLessThanOrEqual(SCREEN_WIDTH);
+    }
+  });
+
+  it("don't all blow up on the same beat", () => {
+    const rhythms = MENU_CRATES.map((c) => `${c.periodMs}/${c.delayMs}`);
+    expect(new Set(rhythms).size).toBe(rhythms.length);
   });
 });
 
