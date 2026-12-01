@@ -4,7 +4,8 @@ import Menu from "../src/Menu";
 import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "../src/gameSettings";
 import { NO_PROGRESS } from "../src/progress";
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, NO_ACHIEVEMENTS } from "../src/achievements";
-import { TROPHY_COLORS, TROPHY_COLORS_LOCKED } from "../src/pixelArt";
+import { ACHIEVEMENT_ICONS } from "../src/pixelArt";
+import { ACHIEVEMENT_LIST_H } from "../src/layout";
 
 // The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
 // which jsdom doesn't have -- and this file isn't testing that machinery
@@ -422,10 +423,12 @@ describe("ACHIEVEMENTS", () => {
     fireEvent.click(screen.getByText("ACHIEVEMENTS"));
     return props;
   };
-  const tile = (id: keyof typeof ACHIEVEMENT_BY_ID) =>
+  const row = (id: keyof typeof ACHIEVEMENT_BY_ID) =>
     screen.getByRole("listitem", { name: new RegExp(`^${ACHIEVEMENT_BY_ID[id].name},`) });
-  /** The colours a tile's trophy is drawn in. */
-  const trophyFills = (el: HTMLElement) => new Set([...el.querySelectorAll("rect")].map((r) => r.getAttribute("fill")));
+  /** The colours a row's icon is drawn in. */
+  const iconFills = (el: HTMLElement) => new Set([...el.querySelectorAll("rect")].map((r) => r.getAttribute("fill")));
+  /** How far along the row says it is ("7/25"), or null when it shows none. */
+  const shownProgress = (el: HTMLElement) => el.querySelector('[aria-label="progress"]')?.textContent ?? null;
 
   it("lists every achievement, in order, in place of the main buttons", () => {
     openAchievements();
@@ -437,93 +440,76 @@ describe("ACHIEVEMENTS", () => {
 
   it("shows both the locked and the unlocked ones, and how many are unlocked", () => {
     openAchievements();
-    expect(tile("clearEasy").getAttribute("aria-label")).toBe("GRID ROOKIE, unlocked");
-    expect(tile("kills10").getAttribute("aria-label")).toBe("PEST CONTROL, unlocked");
-    expect(tile("clearNormal").getAttribute("aria-label")).toBe("GRID RUNNER, locked");
+    expect(row("clearEasy").getAttribute("aria-label")).toBe("GRID ROOKIE, unlocked");
+    expect(row("kills10").getAttribute("aria-label")).toBe("PEST CONTROL, unlocked");
+    expect(row("clearNormal").getAttribute("aria-label")).toBe("GRID RUNNER, locked");
     expect(screen.getAllByRole("listitem", { name: /, locked$/ })).toHaveLength(ACHIEVEMENTS.length - 2);
     expect(screen.getByText(`2/${ACHIEVEMENTS.length} UNLOCKED`)).not.toBeNull();
   });
 
-  it("draws an unlocked trophy in gold and a locked one greyed out", () => {
+  it("lists them one under the other, not side by side", () => {
     openAchievements();
-    expect(trophyFills(tile("clearEasy")).has(TROPHY_COLORS.c)).toBe(true);
-    expect(trophyFills(tile("clearEasy")).has(TROPHY_COLORS_LOCKED.c)).toBe(false);
-    expect(trophyFills(tile("clearHard")).has(TROPHY_COLORS_LOCKED.c)).toBe(true);
-    expect(trophyFills(tile("clearHard")).has(TROPHY_COLORS.c)).toBe(false);
+    const list = screen.getByRole("list", { name: "Achievements" });
+    expect(list.style.display).toBe("flex");
+    expect(list.style.flexDirection).toBe("column");
+    expect(list.style.gridTemplateColumns).toBe("");
+  });
+
+  // laid out like a store's achievement list: icon left, name top right, description bottom right
+  it("lays each one out icon first, then the name over its description", () => {
+    openAchievements();
+    for (const a of ACHIEVEMENTS) {
+      const r = row(a.id);
+      const [icon, text] = [...r.children] as HTMLElement[];
+      expect(icon.tagName.toLowerCase()).toBe("svg"); // the icon, leftmost
+      expect(icon.getAttribute("width")).toBe("32"); // 16x16 art at a clean 2x
+      const [name, description] = [...text.children].map((c) => c.textContent);
+      expect(name).toBe(a.name); // on top
+      expect(description).toBe(a.description); // underneath
+    }
+  });
+
+  it("draws each achievement's own icon: in colour when unlocked, greyed when locked", () => {
+    openAchievements();
+    // unlocked: GRID ROOKIE's bronze doorway, in colour
+    expect(iconFills(row("clearEasy")).has(ACHIEVEMENT_ICONS.clearEasy.palette.c)).toBe(true);
+    expect(iconFills(row("clearEasy")).has(ACHIEVEMENT_ICONS.clearEasy.locked.c)).toBe(false);
+    // locked: GRID MASTER's gold doorway, greyed
+    expect(iconFills(row("clearHard")).has(ACHIEVEMENT_ICONS.clearHard.locked.c)).toBe(true);
+    expect(iconFills(row("clearHard")).has(ACHIEVEMENT_ICONS.clearHard.palette.c)).toBe(false);
+    // and the rows really do differ: PEST CONTROL is not drawn like GRID ROOKIE
+    expect(row("kills10").querySelector("svg")!.innerHTML).not.toBe(row("clearEasy").querySelector("svg")!.innerHTML);
+  });
+
+  it("shows how far along a locked counted one is, and nothing once it's unlocked", () => {
+    openAchievements();
+    expect(shownProgress(row("kills25"))).toBe("7/25");
+    expect(shownProgress(row("clearNormal"))).toBe("1/3");
+    expect(shownProgress(row("everyEnemyKind"))).toBe("1/3");
+    expect(shownProgress(row("everyAchievement"))).toBe(`2/${ACHIEVEMENTS.length - 1}`);
+    expect(shownProgress(row("kills10"))).toBeNull(); // unlocked
+    expect(shownProgress(row("everyPowerUpCollected"))).toBeNull(); // done in one go: nothing to count
+  });
+
+  it("scrolls inside a declared height, and can be scrolled from the keyboard", () => {
+    openAchievements();
+    const list = screen.getByRole("list", { name: "Achievements" });
+    expect(list.style.height).toBe(`${ACHIEVEMENT_LIST_H}px`);
+    expect(list.style.overflowY).toBe("auto");
+    expect(list.tabIndex).toBe(0);
+  });
+
+  it("has no hover pop-up any more: everything is on the row", () => {
+    openAchievements();
+    fireEvent.mouseEnter(row("clearHard"));
+    fireEvent.focus(row("clearHard"));
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("with nothing saved, every one is locked", () => {
     openAchievements({ achievements: NO_ACHIEVEMENTS, progress: NO_PROGRESS });
     expect(screen.getAllByRole("listitem", { name: /, locked$/ })).toHaveLength(ACHIEVEMENTS.length);
     expect(screen.getByText(`0/${ACHIEVEMENTS.length} UNLOCKED`)).not.toBeNull();
-  });
-
-  describe("hovering over one", () => {
-    it("says what it takes to unlock it, and hides again when the mouse leaves", () => {
-      openAchievements();
-      expect(screen.queryByRole("tooltip")).toBeNull();
-      fireEvent.mouseEnter(tile("clearHard"));
-      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.clearHard.how);
-      fireEvent.mouseLeave(tile("clearHard"));
-      expect(screen.queryByRole("tooltip")).toBeNull();
-    });
-
-    it("works the same on a locked one and an unlocked one", () => {
-      openAchievements();
-      fireEvent.mouseEnter(tile("clearEasy"));
-      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.clearEasy.how);
-      expect(screen.getByRole("tooltip").textContent).toContain("UNLOCKED");
-    });
-
-    it("shows how far along a counted one is", () => {
-      openAchievements();
-      fireEvent.mouseEnter(tile("kills25"));
-      expect(screen.getByRole("tooltip").textContent).toContain("7/25");
-      fireEvent.mouseEnter(tile("clearNormal"));
-      expect(screen.getByRole("tooltip").textContent).toContain("1/3");
-      fireEvent.mouseEnter(tile("everyEnemyKind"));
-      expect(screen.getByRole("tooltip").textContent).toContain("1/3");
-      fireEvent.mouseEnter(tile("everyAchievement"));
-      expect(screen.getByRole("tooltip").textContent).toContain(`2/${ACHIEVEMENTS.length - 1}`);
-    });
-
-    it("says LOCKED on one that is done in one go, with nothing to count", () => {
-      openAchievements();
-      fireEvent.mouseEnter(tile("everyPowerUpCollected"));
-      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.everyPowerUpCollected.how);
-      expect(screen.getByRole("tooltip").textContent).toContain("LOCKED");
-    });
-
-    it("opens downwards on the top row, so it doesn't cover the heading, and upwards below that", () => {
-      openAchievements();
-      fireEvent.mouseEnter(tile("clearEasy")); // top row
-      expect(screen.getByRole("tooltip").style.top).not.toBe("");
-      expect(screen.getByRole("tooltip").style.bottom).toBe("");
-      fireEvent.mouseEnter(tile("kills10")); // second row
-      expect(screen.getByRole("tooltip").style.bottom).not.toBe("");
-      expect(screen.getByRole("tooltip").style.top).toBe("");
-    });
-
-    it("shows one at a time: moving to another swaps it", () => {
-      openAchievements();
-      fireEvent.mouseEnter(tile("clearEasy"));
-      fireEvent.mouseLeave(tile("clearEasy"));
-      fireEvent.mouseEnter(tile("kills50"));
-      expect(screen.getAllByRole("tooltip")).toHaveLength(1);
-      expect(screen.getByRole("tooltip").textContent).toContain(ACHIEVEMENT_BY_ID.kills50.how);
-    });
-  });
-
-  it("reaching one with the keyboard shows the same text, linked to it for screen readers", () => {
-    openAchievements();
-    const t = tile("kills100");
-    expect(t.tabIndex).toBe(0);
-    fireEvent.focus(t);
-    const tip = screen.getByRole("tooltip");
-    expect(tip.textContent).toContain(ACHIEVEMENT_BY_ID.kills100.how);
-    expect(t.getAttribute("aria-describedby")).toBe(tip.id);
-    fireEvent.blur(t);
-    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("BACK and Escape both return to the main buttons, and it clicks like every button", () => {

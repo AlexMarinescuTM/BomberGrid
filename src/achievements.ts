@@ -2,7 +2,7 @@ import { DIFFICULTIES, STAGES_PER_DIFFICULTY } from "./gameSettings";
 import type { DifficultyId } from "./gameSettings";
 import { ENEMY_KIND_IDS } from "./enemyKinds";
 import type { EnemyKind } from "./enemyKinds";
-import { POWERUP_KINDS, POWERUP_LABEL } from "./powerUps";
+import { POWERUP_KINDS } from "./powerUps";
 import { browserStorage, isDifficultyComplete } from "./progress";
 import type { Progress } from "./progress";
 
@@ -38,8 +38,11 @@ export type AchievementId =
 export type Achievement = {
   id: AchievementId;
   name: string;
-  /** What to do to unlock it, shown when the player hovers over it. */
-  how: string;
+  /**
+   * What to do to unlock it, in a few words: shown under the name on the
+   * ACHIEVEMENTS screen, so it has to fit on one line beside the icon.
+   */
+  description: string;
 };
 
 /** Which achievement clearing every stage of each difficulty unlocks. */
@@ -57,39 +60,36 @@ export const KILL_GOALS: readonly { id: AchievementId; kills: number }[] = [
   { id: "kills100", kills: 100 },
 ];
 
-/** "A, B and C" */
-const listOf = (items: readonly string[]) => `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+/** "A, B AND C" */
+const listOf = (items: readonly string[]) => `${items.slice(0, -1).join(", ")} AND ${items[items.length - 1]}`;
 
-const POWERUP_NAMES = POWERUP_KINDS.map((k) => POWERUP_LABEL[k]);
-
-const clearHow = (id: DifficultyId) => `Clear all ${STAGES_PER_DIFFICULTY} stages on ${DIFFICULTIES[id].label}.`;
-const killHow = (n: number) => `Defeat ${n} monsters. Kills add up over every game you play.`;
+const clearDescription = (id: DifficultyId) => `CLEAR ALL ${STAGES_PER_DIFFICULTY} ${DIFFICULTIES[id].label} STAGES`;
+// "in total" makes it plain they add up across games; the row also shows the count so far
+const killDescription = (n: number) => `DEFEAT ${n} MONSTERS IN TOTAL`;
 
 /** Every achievement, in the order the ACHIEVEMENTS screen lists them. */
 export const ACHIEVEMENTS: readonly Achievement[] = [
-  { id: "clearEasy", name: "GRID ROOKIE", how: clearHow("easy") },
-  { id: "clearNormal", name: "GRID RUNNER", how: clearHow("normal") },
-  { id: "clearHard", name: "GRID MASTER", how: clearHow("hard") },
-  { id: "kills10", name: "PEST CONTROL", how: killHow(10) },
-  { id: "kills25", name: "EXTERMINATOR", how: killHow(25) },
-  { id: "kills50", name: "CHAIN REACTION", how: killHow(50) },
-  { id: "kills100", name: "BIG BANG", how: killHow(100) },
+  { id: "clearEasy", name: "GRID ROOKIE", description: clearDescription("easy") },
+  { id: "clearNormal", name: "GRID RUNNER", description: clearDescription("normal") },
+  { id: "clearHard", name: "GRID MASTER", description: clearDescription("hard") },
+  { id: "kills10", name: "PEST CONTROL", description: killDescription(10) },
+  { id: "kills25", name: "EXTERMINATOR", description: killDescription(25) },
+  { id: "kills50", name: "CHAIN REACTION", description: killDescription(50) },
+  { id: "kills100", name: "BIG BANG", description: killDescription(100) },
   {
     id: "everyPowerUpCollected",
     name: "TREASURE HUNTER",
-    how: `Collect ${listOf(POWERUP_NAMES.map((n) => `a ${n}`))} in a single stage.`,
+    // collected, not necessarily active together -- that's POWER TRIP
+    description: `GET ALL ${POWERUP_KINDS.length} POWER-UPS IN ONE STAGE`,
   },
-  {
-    id: "everyPowerUpActive",
-    name: "POWER TRIP",
-    how: `Have ${listOf(POWERUP_NAMES)} all active at the same time.`,
-  },
+  { id: "everyPowerUpActive", name: "POWER TRIP", description: `ALL ${POWERUP_KINDS.length} POWER-UPS ACTIVE AT ONCE` },
   {
     id: "everyEnemyKind",
     name: "FULL BESTIARY",
-    how: "Defeat a slime, an imp and a ghost. They don't have to be in the same game.",
+    // across any number of games: no single stage has all three
+    description: `DEFEAT A ${listOf(ENEMY_KIND_IDS.map((k) => k.toUpperCase()))}`,
   },
-  { id: "everyAchievement", name: "COMPLETIONIST", how: "Unlock every other achievement." },
+  { id: "everyAchievement", name: "COMPLETIONIST", description: "UNLOCK EVERY OTHER ACHIEVEMENT" },
 ];
 
 export const ACHIEVEMENT_BY_ID = Object.fromEntries(ACHIEVEMENTS.map((a) => [a.id, a])) as Record<
