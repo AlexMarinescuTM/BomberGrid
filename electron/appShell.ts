@@ -40,7 +40,11 @@ export function fileForAppUrl(root: string, url: string): string | null {
   } catch {
     return null; // malformed escapes
   }
-  if (relative === "" || relative === "/") relative = "/index.html";
+  // A backslash separates folders on Windows but is an ordinary character
+  // anywhere else. No built file has one in its name, so it is refused on every
+  // platform rather than leaving the answer to depend on which one this is.
+  if (relative.includes("\\")) return null;
+  if (relative === ""|| relative === "/") relative = "/index.html";
   const base = path.resolve(root);
   const file = path.resolve(base, `.${relative}`);
   return file.startsWith(base + path.sep) ? file : null;

@@ -66,6 +66,11 @@ describe("fileForAppUrl", () => {
   it.each([
     ["climbing out with an escaped slash", "app://bomber-grid/assets/..%2f..%2fsecret.txt"],
     ["climbing out with an escaped backslash", "app://bomber-grid/assets/..%5c..%5csecret.txt"],
+    ["climbing out with a plain backslash", "app://bomber-grid/assets/..\\..\\secret.txt"],
+    // refused even where it stays inside: on Windows this would be a real
+    // file, elsewhere a file with a backslash in its name, and the same URL
+    // must mean the same thing on every platform
+    ["a backslash anywhere, even one that stays inside", "app://bomber-grid/assets%5cindex.js"],
     ["another host", "app://elsewhere/index.html"],
     ["another scheme", "https://bomber-grid/index.html"],
     ["broken escapes", "app://bomber-grid/%E0%A4%A"],
