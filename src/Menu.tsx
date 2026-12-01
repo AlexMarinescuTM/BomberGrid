@@ -10,6 +10,7 @@ import {
 } from "./gameSettings";
 import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
+  ACHIEVEMENT_LIST_H,
   FRAME_GAP,
   FRAME_PADDING,
   SCREEN_HEIGHT,
@@ -17,12 +18,12 @@ import {
   TITLE_H,
   UI_LINE_HEIGHT,
 } from "./layout";
-import { PAL, PIXEL_FONT, TROPHY_COLORS, TROPHY_COLORS_LOCKED, TROPHY_ICON_SPRITE, panelStyle } from "./pixelArt";
+import { ACHIEVEMENT_ICONS, PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
 import { isDifficultyComplete } from "./progress";
 import type { Progress } from "./progress";
 import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
 import { ACHIEVEMENTS, achievementProgress, isUnlocked } from "./achievements";
-import type { Achievement, AchievementId, AchievementSave } from "./achievements";
+import type { Achievement, AchievementSave } from "./achievements";
 import { PixelSprite } from "./PixelSprite";
 import MenuBackdrop from "./MenuBackdrop";
 
@@ -283,9 +284,10 @@ function ProgressPanel({
 }
 
 /**
- * Every achievement, unlocked or not, two to a row. Hovering over one -- or
- * reaching it with Tab -- shows what it takes to unlock, and for the counted
- * ones how far along the player is (37/50 kills, say).
+ * Every achievement, one under the other, laid out like a game store's list:
+ * the icon on the left, the name on top beside it, and a few words underneath
+ * on what to do. A locked one is greyed, and a counted one that isn't done yet
+ * shows how far along it is on the right (7/25 kills, say).
  */
 function AchievementsPanel({
   achievements,
@@ -296,7 +298,6 @@ function AchievementsPanel({
   progress: Progress;
   onBack: () => void;
 }) {
-  const [shown, setShown] = useState<AchievementId | null>(null);
   const unlockedCount = ACHIEVEMENTS.filter((a) => isUnlocked(achievements, a.id)).length;
 
   return (
@@ -304,22 +305,29 @@ function AchievementsPanel({
       <span style={{ fontSize: 9, color: PAL.uiDim, textAlign: "center", letterSpacing: 1 }}>
         {unlockedCount}/{ACHIEVEMENTS.length} UNLOCKED
       </span>
+      {/* focusable, so the keyboard can scroll it too */}
       <div
         role="list"
         aria-label="Achievements"
-        style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}
+        tabIndex={0}
+        style={{
+          height: ACHIEVEMENT_LIST_H,
+          overflowY: "auto",
+          display: "flex",
+          flexDirection: "column",
+          gap: 6,
+          paddingRight: 6,
+          scrollbarWidth: "thin",
+          scrollbarColor: `${PAL.panelHi} ${PAL.panelLo}`,
+          outline: "none",
+        }}
       >
-        {ACHIEVEMENTS.map((a, i) => (
-          <AchievementTile
+        {ACHIEVEMENTS.map((a) => (
+          <AchievementRow
             key={a.id}
             achievement={a}
-            // the top row's text opens downwards, over the tiles, rather than over the heading
-            tooltipBelow={i < 2}
             unlocked={isUnlocked(achievements, a.id)}
             count={achievementProgress(a.id, achievements, progress)}
-            showing={shown === a.id}
-            onShow={() => setShown(a.id)}
-            onHide={() => setShown((current) => (current === a.id ? null : current))}
           />
         ))}
       </div>
@@ -327,92 +335,44 @@ function AchievementsPanel({
   );
 }
 
-/** One achievement: its trophy and name, and the hover text beside it while `showing`. */
-function AchievementTile({
+/** One achievement's row: its icon, then its name over its description, and how far along it is. */
+function AchievementRow({
   achievement,
-  tooltipBelow,
   unlocked,
   count,
-  showing,
-  onShow,
-  onHide,
 }: {
   achievement: Achievement;
-  /** Opens the hover text under the tile instead of above it. */
-  tooltipBelow: boolean;
   unlocked: boolean;
   count: { have: number; need: number } | null;
-  showing: boolean;
-  onShow: () => void;
-  onHide: () => void;
 }) {
-  const tooltipId = `achievement-how-${achievement.id}`;
+  const icon = ACHIEVEMENT_ICONS[achievement.id];
   return (
     <div
       role="listitem"
       aria-label={`${achievement.name}, ${unlocked ? "unlocked" : "locked"}`}
-      aria-describedby={showing ? tooltipId : undefined}
-      tabIndex={0}
-      onMouseEnter={onShow}
-      onMouseLeave={onHide}
-      onFocus={onShow}
-      onBlur={onHide}
       style={{
         ...panelStyle(),
-        position: "relative",
         display: "flex",
         alignItems: "center",
-        gap: 10,
-        height: 34,
-        padding: "0 10px",
-        boxSizing: "border-box",
-        cursor: "default",
-        outline: showing ? `1px solid ${PAL.gold}` : "none",
+        gap: 12,
+        padding: "6px 12px 6px 6px",
+        flexShrink: 0,
       }}
     >
-      <PixelSprite
-        rows={TROPHY_ICON_SPRITE}
-        palette={unlocked ? TROPHY_COLORS : TROPHY_COLORS_LOCKED}
-        size={16}
-      />
-      <span style={{ fontSize: 9, letterSpacing: 1, color: unlocked ? PAL.gold : PAL.uiDim }}>
-        {achievement.name}
-      </span>
-
-      {showing && (
-        <div
-          role="tooltip"
-          id={tooltipId}
-          style={{
-            ...panelStyle(),
-            position: "absolute",
-            left: 0,
-            right: 0,
-            ...(tooltipBelow ? { top: "calc(100% + 6px)" } : { bottom: "calc(100% + 6px)" }),
-            zIndex: 10,
-            padding: "10px 12px",
-            display: "flex",
-            flexDirection: "column",
-            gap: 8,
-            fontSize: 8,
-            lineHeight: 1.5,
-            letterSpacing: 1,
-            textTransform: "uppercase",
-            outline: `1px solid ${PAL.gold}`,
-            pointerEvents: "none",
-          }}
-        >
-          <span style={{ color: PAL.ui }}>{achievement.how}</span>
-          {unlocked ? (
-            <span style={{ color: PAL.green }}>UNLOCKED</span>
-          ) : count ? (
-            <span style={{ color: PAL.gold }}>
-              {count.have}/{count.need}
-            </span>
-          ) : (
-            <span style={{ color: PAL.uiDim }}>LOCKED</span>
-          )}
-        </div>
+      {/* 16x16 art at 32px: a clean 2x */}
+      <PixelSprite rows={icon.rows} palette={unlocked ? icon.palette : icon.locked} size={32} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 7, flex: 1, minWidth: 0 }}>
+        <span style={{ fontSize: 10, letterSpacing: 1, color: unlocked ? PAL.gold : PAL.uiDim }}>
+          {achievement.name}
+        </span>
+        <span style={{ fontSize: 8, letterSpacing: 1, color: unlocked ? PAL.ui : PAL.uiDim }}>
+          {achievement.description}
+        </span>
+      </div>
+      {!unlocked && count && (
+        <span aria-label="progress" style={{ fontSize: 8, color: PAL.gold, flexShrink: 0 }}>
+          {count.have}/{count.need}
+        </span>
       )}
     </div>
   );

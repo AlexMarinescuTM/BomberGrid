@@ -52,8 +52,78 @@ import {
   TROPHY_COLORS,
   TROPHY_COLORS_LOCKED,
   TROPHY_ICON_SPRITE,
+  ACHIEVEMENT_ICONS,
+  lockedPalette,
 } from "../src/pixelArt";
 import { ENEMY_KIND_IDS } from "../src/enemyKinds";
+import { ACHIEVEMENTS } from "../src/achievements";
+
+describe("ACHIEVEMENT_ICONS", () => {
+  it("gives every achievement an icon", () => {
+    expect(Object.keys(ACHIEVEMENT_ICONS).sort()).toEqual(ACHIEVEMENTS.map((a) => a.id).sort());
+  });
+
+  // the icons sit 1:1 with the HUD's at 16x16, and are drawn at a clean 2x
+  it.each(ACHIEVEMENTS.map((a) => [a.name, ACHIEVEMENT_ICONS[a.id]] as const))(
+    "%s is 16x16, with a colour for every glyph both unlocked and locked",
+    (_name, icon) => {
+      expect(icon.rows).toHaveLength(16);
+      for (const r of icon.rows) expect(r).toHaveLength(16);
+      const glyphs = new Set(icon.rows.join("").replace(/\./g, ""));
+      for (const g of glyphs) {
+        expect(icon.palette[g]).toBeDefined();
+        expect(icon.locked[g]).toBeDefined();
+      }
+    }
+  );
+
+  it("each achievement looks different: no two share both a drawing and a palette", () => {
+    const looks = ACHIEVEMENTS.map((a) => `${ACHIEVEMENT_ICONS[a.id].rows.join("")}|${JSON.stringify(ACHIEVEMENT_ICONS[a.id].palette)}`);
+    expect(new Set(looks).size).toBe(ACHIEVEMENTS.length);
+  });
+
+  // The owner found three identical doorways too alike: each difficulty's clear
+  // is now its own drawing, in its own metal, so they differ in shape, not just colour.
+  it("the three stage clears are three different doorways, in bronze, silver and gold", () => {
+    const { clearEasy, clearNormal, clearHard } = ACHIEVEMENT_ICONS;
+    const drawings = [clearEasy, clearNormal, clearHard].map((i) => i.rows.join(""));
+    expect(new Set(drawings).size).toBe(3);
+    expect(new Set([clearEasy.palette.c, clearNormal.palette.c, clearHard.palette.c]).size).toBe(3);
+  });
+
+  it("the three doorways still differ when greyed, by shape alone", () => {
+    // the locked look drops the colour, so a silhouette has to tell them apart
+    const silhouette = (rows: readonly string[]) => rows.map((r) => r.replace(/[^.]/g, "#")).join("");
+    const { clearEasy, clearNormal, clearHard } = ACHIEVEMENT_ICONS;
+    expect(new Set([clearEasy, clearNormal, clearHard].map((i) => silhouette(i.rows))).size).toBe(3);
+  });
+});
+
+describe("lockedPalette", () => {
+  const grey = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return { r, g, b };
+  };
+
+  it("turns every colour grey (with the panel's cool tint), keeping its key", () => {
+    const locked = lockedPalette({ a: "#ff0000", b: "#00ff00", c: "#0000ff" });
+    expect(Object.keys(locked)).toEqual(["a", "b", "c"]);
+    for (const hex of Object.values(locked)) {
+      const { r, g, b } = grey(hex);
+      expect(r).toBe(g);
+      expect(b - r).toBe(14);
+    }
+  });
+
+  it("keeps light and dark apart, so a greyed icon still reads", () => {
+    const locked = lockedPalette({ dark: "#101010", light: "#f0f0f0" });
+    expect(grey(locked.light).r).toBeGreaterThan(grey(locked.dark).r + 60);
+  });
+
+  it("stays dim: even white comes out well short of white", () => {
+    expect(grey(lockedPalette({ w: "#ffffff" }).w).r).toBeLessThan(170);
+  });
+});
 
 // Every hand-authored sprite must be a well-formed rectangular grid, and every
 // glyph it uses must resolve to a real colour -- otherwise it silently renders

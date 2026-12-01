@@ -60,7 +60,10 @@ Notes:
 
 **The menu** (`Menu.tsx`):
 - The main buttons are PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS and EXIT. Each of the middle four opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
-- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, locked and unlocked, two to a row; hovering over one (or tabbing to it) shows a tooltip with how to unlock it and, for the counted ones, how far along the player is. The top row's tooltip opens downwards so it doesn't cover the heading.
+- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, one under the other, in a Steam-style layout (the owner's request).
+  - Each row has its icon on the left, its name on top beside it, and a few-word `description` underneath. A locked one shows its icon greyed. A counted one that isn't done yet shows how far along it is on the right (`7/25`).
+  - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`). It's focusable, so the keyboard can scroll it too.
+  - There is no hover tooltip any more: everything it showed is on the row.
 - **The menu's background is alive** (`MenuBackdrop.tsx` draws it; `menuBackdropScene.ts` says what goes where), behind every menu screen: an indigo gradient with the board's 32px grid faintly over it, bombs pulsing and going off in the game's plus-shaped blast (with sparks) around the edges, and the hero and all three enemy types drifting across behind the buttons. It's pure CSS animation (no timers, state or frame loop), hidden from screen readers and the mouse, at `zIndex` 0 under the title and the buttons' column (both `zIndex` 1; the buttons and panels are opaque, so things pass behind them). Positions and rhythms are fixed (`MENU_BOOMS`, `MENU_FLYERS`), each bomb on its own period so the pattern drifts. `prefers-reduced-motion` hides everything that moves and keeps the colour. The game and exit screens keep the plain dark.
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
 - **Progress and achievements are saved; settings are not.** The rest of this list is about progress; achievements follow the same rules (see "Achievements").
@@ -95,7 +98,7 @@ Notes:
 
 ### Achievements
 
-- **`achievements.ts`** (pure, unit-tested) holds the eleven achievements in screen order (`ACHIEVEMENTS`: id, name, the hover text `how`), the save (`AchievementSave`: unlocked ids in unlock order, the lifetime kill count, the enemy types ever killed) under the `localStorage` key `bomber-grid:achievements`, and the rules: `recordKill`, `unlockEarned` (unlocks whatever the saved data and progress now earn, plus any ids it is handed, then COMPLETIONIST once all ten others are in; hands back the same object when nothing changed), `applyAchievementEvent`, `newlyUnlocked`, `achievementProgress` (the `37/50` in the tooltip). A corrupt or blocked save just means none.
+- **`achievements.ts`** (pure, unit-tested) holds the eleven achievements in screen order (`ACHIEVEMENTS`: id, name, and a few-word `description` built from the game's own labels and numbers, at most 7 words and 32 characters so it fits one line; a test enforces that), the save (`AchievementSave`: unlocked ids in unlock order, the lifetime kill count, the enemy types ever killed) under the `localStorage` key `bomber-grid:achievements`, and the rules: `recordKill`, `unlockEarned` (unlocks whatever the saved data and progress now earn, plus any ids it is handed, then COMPLETIONIST once all ten others are in; hands back the same object when nothing changed), `applyAchievementEvent`, `newlyUnlocked`, `achievementProgress` (the `37/50` on a locked row). A corrupt or blocked save just means none.
 - **Most are worked out from saved data**, not events: the clears from the progress, the kill goals from the count, FULL BESTIARY from the kinds. That is what makes a player's old progress unlock its achievements on their next visit.
 - **`useAchievementTracker`** (called by `bomberman.tsx`) watches the game's rendered state, so the hook's timing code is untouched. A kill is an enemy that is no longer `"alive"` (dead enemies stay in the list), reported once. A collected power-up is one in `activePowerUps` (the heart never is). Everything is tallied per round, keyed on `roundKey`, because "one stage" is the unit and enemy ids repeat between rounds. Enemies already down when a round is first seen don't count, which matters for tests that start with dead enemies.
 - **`App`** owns the save. Every event (`onAchievementEvent` from the game, and the stage clear it already gets) is applied to the save as it stands now (`loadAchievements()`), never the tab's copy, like progress; a `storage` listener follows other tabs. Newly unlocked ones queue for the pop-up. Retroactive unlocks at start-up are silent.
@@ -107,7 +110,15 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
 
 - **Three sizes of art:**
   - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
-  - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip. `TROPHY_ICON_SPRITE` is the achievements' cup, in the star's gold ramp (`TROPHY_COLORS`) or greyed when locked (`TROPHY_COLORS_LOCKED`); the pop-up draws it at 32px, a clean 2×.
+  - **Icons, 16×16, drawn 1:1 at 16px:** the HUD's hearts, bomb slots and enemy counter, and the power-up strip's icons. A 32×32 sprite breaks up when shrunk, so each icon is separate art: `*_ICON_SPRITE`, plus `HEART_SPRITE` (the 32×32 heart drop is `HEART_DROP_SPRITE`). In `bomberman.tsx`, `POWERUP_ART` holds both drawings of each power-up: `rows` for the board and `icon` for the strip. Achievements have one icon each in `ACHIEVEMENT_ICONS`, each with its palette and a greyed `locked` palette made by `lockedPalette`. They're drawn at 32px (a clean 2×) on the ACHIEVEMENTS screen.
+    - The three stage clears are doorways that grow grander with the difficulty, so they differ in shape (even greyed), not just colour; the owner found one shared doorway too alike.
+      - `ROOKIE_DOOR_ICON`: a plain square-topped doorway in bronze.
+      - `RUNNER_DOOR_ICON`: the round stone arch in silver.
+      - `MASTER_DOOR_ICON`: that arch crowned, with a ruby, in gold.
+      - The metals are `MEDAL_COLORS`. A test pins that the three drawings and their silhouettes all differ.
+    - The kill goals climb from a squashed slime (`PEST_ICON`) to a skull, a pair of bombs and a full blast.
+    - TREASURE HUNTER is a chest, POWER TRIP a lightning bolt, and FULL BESTIARY a book.
+    - COMPLETIONIST keeps the trophy cup (`TROPHY_ICON_SPRITE`, the star's gold ramp), which the unlock pop-up also draws. `TROPHY_COLORS_LOCKED` is just `lockedPalette(TROPHY_COLORS)`.
   - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
 - **The 16-bit style** (everything follows it):
   - each material has its own 4–5 tone ramp, lit from the top-left
@@ -189,6 +200,10 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - Progress saved before achievements existed unlocks them on the next visit (quietly, no pop-up).
   - Once unlocked, always unlocked: RESET PROGRESS doesn't take any back, and there's no reset for achievements.
   - An unlock shows a small pop-up in the top-right corner with a chime; the owner asked for it to be discreet.
+  - The ACHIEVEMENTS screen is the owner's Steam-style design:
+    - a list, one under the other
+    - each achievement with its own icon on the left, its name top right and a few-word description bottom right
+    - locked ones greyed
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
