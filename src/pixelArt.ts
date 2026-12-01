@@ -53,6 +53,12 @@ export const PAL = {
   smoke: "#6a6a80",
 } as const;
 
+/**
+ * One tile of blast: a hard-banded fireball, concentric rings with no soft
+ * falloff anywhere. The game's explosions and the menu's background both use it.
+ */
+export const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
+
 // --- sprites ---------------------------------------------------------------
 
 // The player and the enemies are drawn on a 32x32 grid -- twice the detail

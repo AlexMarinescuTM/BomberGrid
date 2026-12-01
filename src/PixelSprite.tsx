@@ -1,6 +1,17 @@
 import React from "react";
 import { spriteRuns } from "./pixelArt";
 
+/**
+ * The keyframe AnimatedPixelSprite steps its strip with. The strip is
+ * frames*size wide, so -100% of its own width divided into steps(frames) lands
+ * exactly one frame per step. Shared by every screen that animates sprites.
+ */
+export const SPRITE_STRIP_KEYFRAMES = `
+  @keyframes px-sprite-strip {
+    from { transform: translateX(0); }
+    to   { transform: translateX(-100%); }
+  }`;
+
 // Draws a pixel-art sprite as crisp SVG rects.
 //
 // Rows are strings of palette keys; "." (or any key absent from the palette) is
@@ -14,7 +25,8 @@ import { spriteRuns } from "./pixelArt";
  *
  * Pair with the `px-sprite-strip` keyframe (translateX 0 -> -100%); because the
  * offset is a percentage of the strip's own width, `steps(n)` lands exactly on
- * each frame boundary whatever the frame count.
+ * each frame boundary whatever the frame count. Any screen that animates
+ * sprites must include SPRITE_STRIP_KEYFRAMES in its <style>.
  */
 export function AnimatedPixelSprite({
   frames,
