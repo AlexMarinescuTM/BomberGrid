@@ -25,6 +25,7 @@ import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
 import { ACHIEVEMENTS, achievementProgress, isUnlocked } from "./achievements";
 import type { Achievement, AchievementSave } from "./achievements";
 import { PixelSprite } from "./PixelSprite";
+import MenuBackdrop from "./MenuBackdrop";
 
 /**
  * Every menu button -- PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS, EXIT and each
@@ -569,10 +570,17 @@ export default function Menu({
         boxSizing: "border-box",
         imageRendering: "pixelated",
         boxShadow: `0 0 0 4px ${PAL.panelHi}, 0 0 0 8px ${PAL.ink}`,
+        // the backdrop below fills this box, under the title and the buttons
+        position: "relative",
+        overflow: "hidden",
       }}
     >
+      <MenuBackdrop />
+
       <h1
         style={{
+          position: "relative",
+          zIndex: 1,
           fontSize: 16,
           height: TITLE_H,
           lineHeight: `${TITLE_H}px`,
@@ -590,6 +598,8 @@ export default function Menu({
           under the title. */}
       <div
         style={{
+          position: "relative",
+          zIndex: 1,
           flex: 1,
           minHeight: 0,
           display: "flex",

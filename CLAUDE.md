@@ -64,6 +64,7 @@ Notes:
   - Each row has its icon on the left, its name on top beside it, and a few-word `description` underneath. A locked one shows its icon greyed. A counted one that isn't done yet shows how far along it is on the right (`7/25`).
   - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`). It's focusable, so the keyboard can scroll it too.
   - There is no hover tooltip any more: everything it showed is on the row.
+- **The menu's background is alive** (`MenuBackdrop.tsx` draws it; `menuBackdropScene.ts` says what goes where), behind every menu screen: an indigo gradient with the board's 32px grid faintly over it, bombs pulsing and going off in the game's plus-shaped blast (with sparks) around the edges, and the hero and all three enemy types drifting across behind the buttons. It's pure CSS animation (no timers, state or frame loop), hidden from screen readers and the mouse, at `zIndex` 0 under the title and the buttons' column (both `zIndex` 1; the buttons and panels are opaque, so things pass behind them). Positions and rhythms are fixed (`MENU_BOOMS`, `MENU_FLYERS`), each bomb on its own period so the pattern drifts. `prefers-reduced-motion` hides everything that moves and keeps the colour. The game and exit screens keep the plain dark.
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
 - **Progress and achievements are saved; settings are not.** The rest of this list is about progress; achievements follow the same rules (see "Achievements").
   - `App` loads progress from `localStorage` on start.
@@ -105,7 +106,7 @@ Notes:
 
 ### Art
 
-All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images).
+All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen and the menu backdrop). A blast tile's fireball is `BLAST_FILL`, also shared by both.
 
 - **Three sizes of art:**
   - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
@@ -216,6 +217,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
   - The achievement tests make a real kill: a fake board with one enemy sealed beside spawn (its only way out is the bomb's tile, and enemies never step on bombs), then Space, two steps south and the fuse. That describe runs on fake timers, unlike the rest of the file, and puts the real `makeGrid` back afterwards because the shared `beforeEach` only clears its calls.
 - `test/useAchievementTracker.test.tsx` drives the tracker with plain props (enemies going down, power-ups coming and going, new rounds), including under StrictMode. `test/AchievementToast.test.tsx` checks the chime plays once under StrictMode and the timing.
+- `test/MenuBackdrop.test.tsx` checks the menu background's contents (every character flying, each bomb's blast shape and sparks), that it stays behind and out of the way, that it carries its own keyframes, and the reduced-motion rule. What it looks like in motion was checked in a browser, not in tests.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.
