@@ -8,7 +8,6 @@ import {
   MAX_LIVES,
   PLAYER_MOVE_MS,
   PLAYER_SPAWN,
-  RESPAWN_INVULN_MS,
   START_BOMBS,
 } from "./bomberman.types";
 import type {
@@ -31,7 +30,7 @@ import {
   crateVariantFor,
 } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
-import { chooseEnemyMove, recoilFromTile } from "./enemyAI";
+import { chooseEnemyMove, recoilFromTile, rollNoticers, seenDanger } from "./enemyAI";
 import { canEnemyEnter, enemyChaseChance, enemyStepMs, nextStepDue } from "./enemyKinds";
 import { BOMB_KICK_MS, advanceKickedBombs, kickBombAt } from "./bombKick";
 import { playSfx } from "./sfx";
@@ -48,7 +47,6 @@ import {
 } from "./powerUps";
 import type { ActivePowerUp, PowerUpDrop, PowerUpKind } from "./powerUps";
 import {
-  ROAMING_POWERUP_MS,
   chooseRoamingTile,
   nextRoamingKind,
   swapRoamingDrop,
@@ -83,8 +81,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
   // them once via a ref is enough; no need to react to `settings` changing.
   const gridConfig = GRID_SIZES[settings.gridSize];
   const difficulty = DIFFICULTIES[settings.difficulty];
-  // The enemies every stage starts with: the difficulty's lineup for this board.
-  const enemyLineup = difficulty.enemies[settings.gridSize];
+  // The enemies every stage starts with: the board's lineup, the same on every
+  // difficulty (the difficulty decides how dangerous they are, not who comes).
+  const enemyLineup = gridConfig.enemies;
   // Particles are positioned in board pixels, so they need the same tile size
   // the board is drawn at -- which depends on the grid, since the window it has
   // to fit into does not change. See layout.ts.
@@ -263,6 +262,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       id: idCounter.current,
       placedAt: Date.now(),
       dir: null,
+      // which enemies see it coming and keep clear of its blast; rolled here,
+      // once, and never inside a state updater
+      noticedBy: rollNoticers(enemiesRef.current, difficulty.dodgeChance),
     };
     // Publish to the ref synchronously. The enemy AI ticks off bombsRef, so
     // leaving this until the next render opened a window where an enemy could
@@ -285,7 +287,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       enemiesRef.current = recoiled as Enemy[];
       setEnemies(recoiled as Enemy[]);
     }
-  }, []);
+  }, [difficulty]);
 
   // --- keyboard: movement keys step immediately and then auto-repeat while held; space places a bomb ---
   useEffect(() => {
@@ -596,6 +598,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         0,
         MAX_BOMBS - bombCapacityRef.current - survivingPickups.length
       ),
+      dropChance: difficulty.crateDropChance,
       shieldFactor: difficulty.shieldDropFactor,
     });
 
@@ -694,6 +697,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const liveBombs = bombsRef.current;
     const target = playerRef.current;
     const isCrate = (x: number, y: number) => grid[y]?.[x] === "brick";
+    // an enemy that saw a bomb laid judges its blast at the size it would go
+    // off at now, the same shape detonate() will use
+    const blastShape = blastShapeFor(hasPowerUp(activePowerUpsRef.current, "pierce"));
 
     // Decide out here, not inside the updater. chooseEnemyMove rolls dice, and
     // updaters must be pure -- StrictMode double-invokes them, so the AI was
@@ -705,6 +711,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         facing: en.facing,
         target,
         isOpen: (x, y) => canEnemyEnter(en.kind, grid, liveBombs, x, y),
+        danger: seenDanger(grid, liveBombs, en.id, blastShape),
         chaseChance: enemyChaseChance(en.kind, difficulty.chaseChance),
       });
       if (!step) {
@@ -806,7 +813,9 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     if (hit.kind === "heart") {
       setLives((l) => Math.min(l + 1, MAX_LIVES));
     } else {
-      setActivePowerUps((active) => applyPowerUp(active, hit.kind, Date.now()));
+      // timed outside the updater, which StrictMode may run twice
+      const collectedAt = Date.now();
+      setActivePowerUps((active) => applyPowerUp(active, hit.kind, collectedAt, difficulty.powerUpMs));
     }
     // published synchronously, like every other write to this ref: the roaming
     // power-up timer rebuilds the list from it, so leaving it stale until the
@@ -814,11 +823,12 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
     const remaining = powerUpDropsRef.current.filter((d) => d.id !== hit.id);
     powerUpDropsRef.current = remaining;
     setPowerUpDrops(remaining);
-  }, [player, powerUpDrops, status]);
+  }, [player, powerUpDrops, status, difficulty]);
 
   // --- roaming power-ups ---
   // One power-up wanders the board on its own clock, independently of anything
-  // crates or enemies drop: the first appears ROAMING_POWERUP_MS into the round,
+  // crates or enemies drop: the first appears the difficulty's roamingEveryMs
+  // into the round (8s easy, 10s normal, 15s hard),
   // and each subsequent one replaces it -- a different kind, somewhere else --
   // so exactly one is ever in play. Keyed on roundKey as well as status, so a
   // restart begins the cadence again from zero.
@@ -859,7 +869,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
         x: tile.x,
         y: tile.y,
         kind,
-        expiresAt: now + ROAMING_POWERUP_MS,
+        expiresAt: now + difficulty.roamingEveryMs,
       };
 
       // the outgoing one disappears as this one appears -- a single swap, so
@@ -871,7 +881,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
       powerUpDropsRef.current = next;
       setPowerUpDrops(next);
     },
-    ROAMING_POWERUP_MS,
+    difficulty.roamingEveryMs,
     status === "playing" && !paused,
     // a restart begins the cadence again from zero rather than inheriting
     // however far through the previous round's cycle we happened to be
@@ -1023,7 +1033,7 @@ export function useBombermanGame(settings: GameSettings = DEFAULT_SETTINGS) {
           setRespawnKey((k) => k + 1);
           // a few seconds of grace, so an enemy loitering on spawn cannot take
           // the next life before the player has even moved
-          const graceUntil = now + RESPAWN_INVULN_MS;
+          const graceUntil = now + difficulty.respawnGraceMs;
           invulnerableUntilRef.current = graceUntil; // synchronous: the contact check reads this
           setInvulnerableUntil(graceUntil);
         }

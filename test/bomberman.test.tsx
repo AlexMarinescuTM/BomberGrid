@@ -3,7 +3,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Bomberman from "../src/bomberman";
 import { BOMB_FUSE_MS, MAX_LIVES } from "../src/bomberman.types";
-import { DEFAULT_SETTINGS, DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZE_IDS } from "../src/gameSettings";
+import { DEFAULT_SETTINGS, DIFFICULTY_IDS, GRID_SIZES, GRID_SIZE_IDS } from "../src/gameSettings";
 import type { AudioSettings, GameSettings } from "../src/gameSettings";
 import { ENEMY_COLORS, GHOST_COLORS, HEART_COLORS, HEART_COLORS_DIM, IMP_COLORS } from "../src/pixelArt";
 import type { DifficultyId, GridSizeId } from "../src/gameSettings";
@@ -482,11 +482,12 @@ describe("enemy types on screen", () => {
   });
 
   // The lineups themselves are pinned in gameSettings.test.ts; this checks
-  // the screen draws each one, every enemy in its own type's art.
+  // the screen draws each one, every enemy in its own type's art, and that
+  // the difficulty leaves it alone: it's the board's lineup on every one.
   it.each(DIFFICULTY_IDS.flatMap((d) => GRID_SIZE_IDS.map((s) => [d, s] as const)))(
-    "%s on the %s board draws its lineup, each type in its own art",
+    "%s on the %s board draws the board's lineup, each type in its own art",
     (difficulty, gridSize) => {
-      expect(enemiesDrawn(difficulty, gridSize)).toEqual(tally(DIFFICULTIES[difficulty].enemies[gridSize]));
+      expect(enemiesDrawn(difficulty, gridSize)).toEqual(tally(GRID_SIZES[gridSize].enemies));
     }
   );
 

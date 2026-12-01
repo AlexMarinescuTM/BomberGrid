@@ -18,7 +18,7 @@ npm run lint       # eslint -- not clean, see "Known open items"
 npm run preview    # serve the production build
 
 npm run app        # build, then run the desktop app (Electron) from the build
-npm run package    # build, then package release/BomberGrid.exe (portable, unsigned, Windows x64)
+npm run package    # build, then package release/BomberGrid.exe (portable, unsigned, Windows x64) -- only when the owner asks, from main
 
 npx vitest                                   # watch mode
 npx vitest run test/drops.test.ts            # one file
@@ -81,7 +81,7 @@ Notes:
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts`, `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts` (the board, the exit door's crate, and the enemy spawn points with their crate-free pockets), `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts` (how enemies pick a step, and dodging), `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts` (the board, the exit door's crate, and the enemy spawn points with their crate-free pockets), `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
 
 ### Conventions the hook depends on (read before changing it)
 
@@ -157,6 +157,7 @@ The same built game (`dist/`) in its own window. Nothing in the game forks for i
 - **The window:** opens at the largest whole multiple of 800×600 that fits the work area (`initialContentSize`); no menu bar (so no reload/zoom/devtools shortcuts); F11 or Alt+Enter toggle fullscreen (`isFullscreenToggle`, via `before-input-event`), while Escape and Enter still reach the game; sound may play before the first click; navigation and new windows are refused; one copy at a time (a second launch focuses the first).
 - **In the game** (`src/desktop.ts`, `isDesktopApp()`: the page's protocol is `app:`): EXIT closes the window, which quits, instead of showing "THANKS FOR PLAYING!"; CONTROLS lists FULLSCREEN. App and menu tests switch it on by mocking `../src/desktop`.
 - **Saves** live in `%APPDATA%\Bomber Grid` (`productName` is top-level in `package.json` so `npm run app` and the packaged .exe share it). They are separate from any browser's save.
+- **Owner's rule: build the .exe only when the owner asks, and always from `main`.** Don't run `npm run package` on your own, not even after changing the desktop code: check desktop changes with the tests, `npm run build` or `npm run app`. When the owner asks for a rebuild, build it from an up-to-date `main` (fetch first), never from `dev` or a feature branch.
 - **Packaging:** electron-builder, configured in `package.json`'s `build`. Target: one portable x64 `release/BomberGrid.exe` (about 106 MB, almost all Electron's runtime; it unpacks itself on each launch, so it takes a few seconds to start). Only `dist/` and `dist-electron/` go in (`!node_modules`: the game's dependencies are already bundled). The icon is `build/icon.ico`: the bomb sprite on an indigo tile in the menu's colour, every size a whole multiple of the pixel art (the 16×16 bomb icon art for 16 and 48). It was made offline from `BOMB_SPRITE`/`BOMB_ICON_SPRITE`; the script isn't in the repo.
 - **Not signed:** Windows SmartScreen warns on first run ("More info" → "Run anyway"). Signing needs a certificate (e.g. Microsoft Trusted Signing).
 - **CI** sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`: the gate never runs Electron, and the typecheck only needs its type definitions.
@@ -172,15 +173,34 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - Walking onto the open door clears the stage. So does standing in the doorway when the last enemy burns out. Killing every enemy no longer ends the round by itself.
   - The door's crate drops nothing (it gives up the door instead), and no drop or roaming power-up ever lands on the door. Blasts, bombs, enemies and the player all pass over it. The owner chose "opens once the enemies are gone" over "works at any time".
 - **Bombs are capacity, not ammo.** Start at `START_BOMBS` (1) on the board at once; a bomb frees its slot when it detonates, so the player can never run out (there is no soft-lock rescue any more). Each bomb pickup raises capacity by one up to `MAX_BOMBS` (5). Capacity is kept through a death and reset by a new round. The HUD draws one bomb per slot, dimmed while that bomb is on the board.
-- **Crate drops:** one roll per crate, 1/3 for *anything*, split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
+- **Crate drops:** one roll per crate for *anything* (the difficulty's `crateDropChance`: 1/2 easy, 1/3 normal, 1/4 hard), split evenly between a bomb pickup and a random power-up. Bomb pickups only drop while they could still raise capacity (counting ones already on the floor); at the cap that share yields nothing rather than boosting power-ups.
 - **Every killed enemy drops a power-up.** First a heart is rolled: hearts come only from kills, only while lives < `MAX_LIVES` (3), at 1/4 easy, 2/4 normal, 3/4 hard (hard is deliberately the most generous).
-- **Power-ups** (shield / blast / kick) last 30s on the floor and 30s once collected, and stack. A roaming power-up appears every 10s, one at a time.
+- **Power-ups** (shield / blast / kick) last 30s on the floor on every difficulty, and once collected the difficulty's `powerUpMs` (40s easy, 30s normal, 20s hard). They stack. A roaming power-up appears every `roamingEveryMs` (8s easy, 10s normal, 15s hard), one at a time; each stays that long before the next replaces it.
 - **Fewer shields on easy and normal.** `shieldDropFactor` in `DIFFICULTIES` scales the shield against an even share of the power-ups: 0.7 on easy and normal (30% fewer shields), 1 on hard (unchanged). Blast and kick split the difference, so it never changes *whether* something drops, only which kind.
   - It applies to every source: crates, enemy kills and the roaming power-up, all through `pickPowerUpKind` (`powerUps.ts`).
   - The roaming power-up never repeats a kind, which pulls the long run back towards shields. `nextRoamingKind` corrects for that, so shields there are 30% fewer over a round too. Without the correction, 0.7 would only cut them by about 22%. A test pins the long-run share.
 - **Fewer crates on the bigger boards.** Each free tile starts as a crate at `CRATE_CHANCE` (0.62) on the small board. Medium and large scatter 30% fewer (`crateChance` in `GRID_SIZES`, passed to `makeGrid`). Every board still gets at least one, for the exit door. The enemies' spawn pockets take a few more on the bigger lineups (see "Which enemies spawn" below).
-- **Respawn grace:** 3s of invulnerability after respawning from any death. Neither enemies nor blasts can hurt the player during it (`hitPlayer` bails out for both). It's shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
-- **Difficulty table** (`DIFFICULTIES`): easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
+- **Respawn grace:** the difficulty's `respawnGraceMs` (4s easy, 3s normal, 2s hard) of invulnerability after respawning from any death. Neither enemies nor blasts can hurt the player during it (`hitPlayer` bails out for both). It's shown with the shield's blink but kept separate from the shield power-up (no HUD chip).
+- **The difficulty comes from the setting, not from the enemy types** (the owner's call). Every difficulty spawns the same enemies for a board (see "Which enemies spawn" below); easy, normal and hard differ in how dangerous those enemies are and how much help the player gets. Normal keeps the old fixed values for everything that used to be fixed; only the occasional dodge is new there.
+
+  | `DIFFICULTIES` | easy | normal | hard |
+  |---|---|---|---|
+  | `enemyMoveMs` (Type 1's step) | 750 | 620 | 380 |
+  | `chaseChance` (Type 1's) | 15% | 25% | 40% |
+  | `dodgeChance` (per enemy, per bomb) | never | 1 in 4 | 1 in 2 |
+  | `lives` | 3 | 3 | 2 |
+  | `heartDropChance` | 1/4 | 2/4 | 3/4 |
+  | `shieldDropFactor` | 0.7 | 0.7 | 1 |
+  | `crateDropChance` | 1/2 | 1/3 | 1/4 |
+  | `powerUpMs` (once collected) | 40s | 30s | 20s |
+  | `respawnGraceMs` | 4s | 3s | 2s |
+  | `roamingEveryMs` | 8s | 10s | 15s |
+
+  - Easy and normal enemies were slowed on request. `enemyMoveMs` and `chaseChance` are **Type 1's** step time and chase chance on that difficulty, and the other types are scaled from them.
+  - A test holds every new setting to "each step from easy to hard is harder", and normal to the old fixed values.
+- **Enemies dodge bombs they see coming** (`enemyAI.ts`, "Dodging"). When a bomb is laid, each living enemy rolls once against `dodgeChance` (`rollNoticers`, in `placeBomb`, outside any updater); the ones that see it are kept on the bomb (`noticedBy`, carried through kicks). Until it goes off, an enemy that saw it never steps into its blast (it waits rather than do so), and one already in it takes the shortest way out (`firstStepWhere`). It hunts the player around the blast, not through it. With no way out in reach it carries on as if it hadn't seen the bomb. An enemy that didn't see it behaves as every enemy did before.
+  - The blast it avoids is `seenDanger`: the bomb's footprint at the size it would go off at now, so the BLAST power-up's reach counts. Fire only kills at the moment of detonation, so the flames afterwards aren't avoided.
+  - **Hard is 1 in 2, not "always", on evidence.** The owner approved "never / sometimes / always try". A throwaway simulation (the game's own boards, moves and blasts; not in the repo) showed that enemies who always dodge can't be caught by a bomb laid beside them unless they're trapped: in 6,000 tries on hard a ghost was never caught (5% without dodging), and the door only opens once every enemy is dead. Noticing later didn't help: even with 300ms of fuse left, one step clears a regular blast. At 1 in 2 a bomb beside a slime on hard catches it 28% of the time instead of 41%, and a ghost about half as often. Raising it is one number.
 - **Three enemy types** (`enemyKinds.ts`), all killed by a single blast:
 
   | Type | Art | Speed | Chase chance | Crates |
@@ -191,25 +211,22 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 
   - While a ghost is passing through a crate (stepping in or back out), it moves 20% slower than Type 1. It's back to full speed once a step starts and ends on open floor.
   - The crate stays where it is, and the ghost is drawn see-through while inside it. Blowing up the crate kills the ghost.
-- **Which enemies spawn depends on the difficulty and the grid size** (`enemies` in `DIFFICULTIES`, one lineup per grid size). The owner's table: the bigger the board, the more enemies.
+- **Which enemies spawn depends only on the grid size** (`enemies` in `GRID_SIZES`), the same on every difficulty. The owner's table: the bigger the board, the more enemies.
 
-  | | Small | Medium | Large |
-  |---|---|---|---|
-  | easy | 2 slimes, 1 imp | 3 slimes, 2 imps | 3 slimes, 3 imps, 1 ghost |
-  | normal | 1 slime, 1 imp, 1 ghost | 3 slimes, 2 imps, 2 ghosts | 3 slimes, 3 imps, 2 ghosts |
-  | hard | 1 slime, 1 imp, 1 ghost | 3 slimes, 2 imps, 2 ghosts | 3 slimes, 3 imps, 2 ghosts |
+  | Small | Medium | Large |
+  |---|---|---|
+  | 1 slime, 1 imp, 1 ghost | 3 slimes, 2 imps, 2 ghosts | 3 slimes, 3 imps, 2 ghosts |
 
-  - Normal and hard share their lineups, as the owner wrote them. Hard stays harder through its pace (380ms against 620ms), chase chance and one life fewer.
-  - The table replaced the owner's earlier rule that Type 1 never appears on hard. Hard now has slimes, which step at hard's 380ms.
+  - It's the table normal and hard used to share. Easy had its own, gentler lineups (no ghost on the small and medium boards) until the difficulty stopped coming from the enemy types; easy's gentleness now comes from its settings instead.
   - **Spawn order** is a judgement call: `lineup()` (`gameSettings.ts`) deals the types out in turn, slime first (slime, imp, ghost, slime, ...), so every part of the board gets a mix rather than one corner getting all the ghosts.
   - **Spawn points** (`enemySpawnPoints` in `gridGeneration.ts`), filled in this order: the three far corners, the centre, then the middle of the right, bottom, top and left edges. That's at most `MAX_ENEMIES` (8).
     - Each point is a crossing of two corridors. Where the board's middle falls on a pillar row or column, the point is nudged one tile further from the player.
     - The order keeps every enemy a lineup uses at least 6 steps from the player, which is as close as the small board's corner always was. A test holds every lineup to that, so a longer lineup that reaches the left edge on a medium board (4 steps away) fails.
   - **Spawn pockets:** `makeGrid` takes the round's enemy count and keeps each spawn point in use free of crates, together with every open tile beside it (the same rule that gives the corners their three-tile pockets). The three corners are always kept clear, as before.
     - Lineups of three or fewer build exactly the boards they always did.
-    - Bigger lineups lose some crates to the pockets: on average about 13% on easy medium, 14% on easy large, 25% on normal and hard medium, and 18% on normal and hard large.
+    - Bigger lineups lose some crates to the pockets: on average about 25% on the medium board and 18% on the large one.
 - **Three stages per difficulty** (`STAGES_PER_DIFFICULTY` in `gameSettings.ts`). Clearing all three is finishing the game on that difficulty. The owner chose each of these over the alternatives:
-  - **Every stage starts fresh:** a new board and door, the same enemy lineup (the difficulty's, for the grid size) and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
+  - **Every stage starts fresh:** a new board and door, the same enemy lineup (the board's) and speed, full lives, one bomb, no power-ups. Nothing carries over from the stage before, and stages don't get harder.
   - **A cleared stage** shows "STAGE n CLEAR" with NEXT STAGE. The HUD shows `STAGE n/3`.
   - **A game over on any stage** goes back to stage 1: PLAY AGAIN restarts the difficulty, and `nextStage()` refuses to move on after a loss.
   - **Clearing stage 3** shows "<DIFFICULTY> COMPLETE" with PLAY AGAIN (back to stage 1).
@@ -233,7 +250,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   | COMPLETIONIST | unlock all ten others |
 
   - "One game" means a single stage. The heart doesn't count as a power-up.
-  - FULL BESTIARY counts across games. The owner chose that back when no stage had all three types. Most lineups now have all three, but easy on the small and medium boards still has no ghost, so it keeps counting across games.
+  - FULL BESTIARY counts across games. The owner chose that back when no stage had all three types. Every lineup has all three now, so one stage could do it, but it still counts across games as chosen.
   - Progress saved before achievements existed unlocks them on the next visit (quietly, no pop-up).
   - Once unlocked, always unlocked: RESET PROGRESS doesn't take any back, and there's no reset for achievements.
   - An unlock shows a small pop-up in the top-right corner with a chime; the owner asked for it to be discreet.
@@ -248,6 +265,8 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - Two Vitest projects (`vitest.config.ts`): `*.test.ts` run in **node** (pure logic), `*.test.tsx` in **jsdom** (anything rendering React).
 - `test/useBombermanGame.test.tsx` drives the hook only through real `keydown`/`keyup` events. It mocks `gridGeneration` so each test builds an explicit board (`testGrid`, with enemies parked off-board via `testEnemies`). `chooseDoorTile` is mocked to return null, so a test has no exit door unless it places one; a door placed on an open tile is uncovered from the start. `testEnemies` always returns three enemies, so a test that needs the door open must mark the unused ones `dead`. It uses fake timers, which also drive `requestAnimationFrame`. `advanceGame(ms)` adds one extra frame because deadlines are only acted on at the next frame. The "same pace on any refresh rate" tests swap the fake 60Hz frames for another rate with `displayAt(hz)` (built on the fake `setTimeout`) and check the held-key walk at 60–240Hz; reuse it for anything else that must not depend on the monitor.
 - To make random behaviour deterministic, spy on the pure module the hook calls (`vi.spyOn(bombPickups, "chooseCrateDrops")`, `vi.spyOn(enemyAI, "chooseEnemyMove")`) or on `Math.random`. Component and app tests mock `../src/sfx`.
+- **Dodging is a dice roll on normal (1 in 4) and hard (1 in 2).** A test that needs an enemy caught by a bomb, on those difficulties (normal is the default), must not leave it to luck: seal the enemy in, stop it moving (`chooseEnemyMove` mocked), pin `Math.random`, or `vi.spyOn(enemyAI, "rollNoticers").mockReturnValue([])`. An enemy that saw a bomb also calls `computeBlast` (through `seenDanger`) on each of its turns, so a test counting `computeBlast` calls must stop enemies noticing, as the StrictMode detonation test does. To find tests that depend on dodging, set every `dodgeChance` to 1 and run the suite: when this was added, only that StrictMode test failed.
+- `test/enemyAI.test.ts` covers dodging on its own (`rollNoticers`, `seenDanger`, and `chooseEnemyMove` with a `danger` function); "enemies that see a bomb coming" in `test/useBombermanGame.test.tsx` checks the wiring, including an enemy that lives because it saw the bomb where one that didn't is caught. "what each difficulty changes" there checks the crate odds, the roaming pace and the power-up time per difficulty; the respawn grace per difficulty is under "respawn invulnerability".
 - `test/App.test.tsx` is the integration layer: real menu → game → menu through clicks and keys.
   - The settings are behind OPTIONS, so tests pick them with `inOptions(...)`, which opens OPTIONS, picks, and goes BACK.
   - `localStorage` is cleared before each test, so saved progress never leaks between tests.
@@ -258,7 +277,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.
-- **Enemy lineups:** `test/gameSettings.test.ts` pins the owner's table exactly and the rules around it: more enemies on bigger boards, a harder difficulty never fewer, every lineup fitting its spawn points. `test/bomberman.test.tsx` checks the screen draws each of the nine lineups in each type's art. `test/gridGeneration.test.ts` covers the spawn points and pockets. Its trick is `makeGrid(cols, rows, 1, n, () => 0)`, which puts a crate on every tile allowed one, so whatever is left open was kept clear on purpose.
+- **Enemy lineups:** `test/gameSettings.test.ts` pins the owner's table exactly (one lineup per board) and the rules around it: more enemies on bigger boards, no lineup on the difficulty, every lineup fitting its spawn points. It also pins every difficulty's settings. `test/bomberman.test.tsx` checks the screen draws the board's lineup on every difficulty and grid size, in each type's art. `test/gridGeneration.test.ts` covers the spawn points and pockets. Its trick is `makeGrid(cols, rows, 1, n, () => 0)`, which puts a crate on every tile allowed one, so whatever is left open was kept clear on purpose.
 - The "sprite scale" tests in `test/bomberman.test.tsx` render the game and check that every sprite on screen is drawn at a whole-number multiple of its art size. This covers the HUD, the power-up strip and everything on the board, so a new sprite or a changed `size` is checked automatically: 32×32 art in a 16px slot, or 16px art at 18px, fails with the offending sizes named.
 - `test/PixelSprite.test.tsx` covers how sprites *move*, which the size checks can't see.
   - `AnimatedPixelSprite`'s strip (frames side by side behind a one-frame window), one step per frame over `durationMs`, looping versus `loop={false}` (once, holding the last frame), and `paused`. Note that `paused` draws the first frame still; it doesn't freeze mid-animation.
