@@ -30,13 +30,15 @@ import {
 } from "./achievements";
 import type { AchievementEvent, AchievementId, AchievementSave } from "./achievements";
 import AchievementToast from "./AchievementToast";
+import { isDesktopApp } from "./desktop";
 
 type Screen = "menu" | "playing" | "exited";
 
 /**
  * A browser tab can't actually quit, and calling window.close() is silently
  * ignored on any tab the page didn't open itself via script -- so "Exit" is
- * honest about that instead of pretending to close anything.
+ * honest about that instead of pretending to close anything. (The desktop app
+ * does quit, and never shows this.)
  */
 function ExitScreen({ onBackToMenu }: { onBackToMenu: () => void }) {
   return (
@@ -223,7 +225,8 @@ function App() {
           audioSettings={audioSettings}
           onChangeAudioSettings={setAudioSettings}
           onPlay={() => setScreen("playing")}
-          onExit={() => setScreen("exited")}
+          // the desktop app can really quit: closing its only window ends it
+          onExit={() => (isDesktopApp() ? window.close() : setScreen("exited"))}
         />
       )}
       {/* over whichever screen is up, so leaving for the menu doesn't cut it short */}

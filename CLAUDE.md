@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is six pre-synthesized WAV clips. Node 22+.
+Bomber Grid, a grid-based bomb-dropping arcade game for the browser (repo: `AlexMarinescuTM/BomberGrid`): React 19 + TypeScript + Vite 8, no game engine and no runtime dependencies beyond React and a pixel font. All art is hand-authored pixel sprites rendered as SVG; all sound is six pre-synthesized WAV clips. Node 22+. It also ships as a Windows desktop app (Electron), the same build in its own window; see "Desktop app" below.
 
 ## Commands
 
@@ -16,6 +16,9 @@ npm test           # whole suite once (vitest run)
 npm run build      # tsc -b (typecheck app + tests + node configs), then vite build
 npm run lint       # eslint -- not clean, see "Known open items"
 npm run preview    # serve the production build
+
+npm run app        # build, then run the desktop app (Electron) from the build
+npm run package    # build, then package release/BomberGrid.exe (portable, unsigned, Windows x64)
 
 npx vitest                                   # watch mode
 npx vitest run test/drops.test.ts            # one file
@@ -145,6 +148,20 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
 
 `vite.config.ts` enables the React Compiler (`@rolldown/plugin-babel` + `reactCompilerPreset`); `vitest.config.ts` does not, so tests run without it.
 
+### Desktop app (Windows, Electron)
+
+The same built game (`dist/`) in its own window. Nothing in the game forks for it beyond two touches (below).
+
+- **`electron/main.ts`** is the main process, built to `dist-electron/main.js` by `vite.electron.config.ts` (an SSR build; `publicDir` off so the web `public/` files don't land there). `package.json`'s `main` points at it. **`electron/appShell.ts`** holds its pure decisions, unit-tested in `test/appShell.test.ts`.
+- **The game is served from `app://bomber-grid`,** a privileged custom protocol (`standard`, `secure`, `supportFetchAPI`), never `file://`. Chromium won't `fetch()` local files, and `sfx.ts` loads the clips with `fetch()`, so from disk the game is silent. The fixed address is also the origin `localStorage` is keyed to, so saves survive updates. And the web build's absolute `/assets/...` paths work unchanged, so `vite.config.ts` needs no `base`. `fileForAppUrl` maps a URL to a file in `dist/` and refuses anything outside it.
+- **The window:** opens at the largest whole multiple of 800×600 that fits the work area (`initialContentSize`); no menu bar (so no reload/zoom/devtools shortcuts); F11 or Alt+Enter toggle fullscreen (`isFullscreenToggle`, via `before-input-event`), while Escape and Enter still reach the game; sound may play before the first click; navigation and new windows are refused; one copy at a time (a second launch focuses the first).
+- **In the game** (`src/desktop.ts`, `isDesktopApp()`: the page's protocol is `app:`): EXIT closes the window, which quits, instead of showing "THANKS FOR PLAYING!"; CONTROLS lists FULLSCREEN. App and menu tests switch it on by mocking `../src/desktop`.
+- **Saves** live in `%APPDATA%\Bomber Grid` (`productName` is top-level in `package.json` so `npm run app` and the packaged .exe share it). They are separate from any browser's save.
+- **Packaging:** electron-builder, configured in `package.json`'s `build`. Target: one portable x64 `release/BomberGrid.exe` (about 106 MB, almost all Electron's runtime; it unpacks itself on each launch, so it takes a few seconds to start). Only `dist/` and `dist-electron/` go in (`!node_modules`: the game's dependencies are already bundled). The icon is `build/icon.ico`: the bomb sprite on an indigo tile in the menu's colour, every size a whole multiple of the pixel art (the 16×16 bomb icon art for 16 and 48). It was made offline from `BOMB_SPRITE`/`BOMB_ICON_SPRITE`; the script isn't in the repo.
+- **Not signed:** Windows SmartScreen warns on first run ("More info" → "Run anyway"). Signing needs a certificate (e.g. Microsoft Trusted Signing).
+- **CI** sets `ELECTRON_SKIP_BINARY_DOWNLOAD=1`: the gate never runs Electron, and the typecheck only needs its type definitions.
+- **Checking the running app:** launch it with `--remote-debugging-port=<n> --user-data-dir=<scratch folder>` (the scratch folder keeps test progress out of the real save) and drive it with Playwright's `connect_over_cdp`. Keys sent that way (or with OS-level SendKeys) do **not** reach `before-input-event`, so the fullscreen keys were checked from a throwaway main entry that imports `electron/main.ts` and calls `webContents.sendInputEvent`. Never send OS-level key presses: if the window isn't focused they land in whatever app is.
+
 ## Game rules the owner chose deliberately
 
 Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `powerUps.ts` and `gameSettings.ts`.
@@ -241,5 +258,6 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
 
 - **Lint:** 21 known problems: 17 `react-hooks/refs` (the ref-mirror idiom above; the exit door's `doorRef` mirror is the 17th), 2 setState-in-effect, 1 exhaustive-deps, 1 prefer-const. That's why lint isn't gated.
 - **Deferred major upgrades:** TypeScript 7, Vitest 5, jsdom 31, @babel/core 8, @types/node 26, @rolldown/plugin-babel 0.3. None fixes a security advisory.
+- **Desktop app:** unsigned (SmartScreen warning), portable only (no installer or auto-update yet), Windows x64 only. npm's install-script allowlist blocks `electron-winstaller`'s install script; that package is only for Squirrel installers, which aren't used.
 - **CI deprecation warning:** `actions/checkout@v4` and `actions/setup-node@v4` target Node 20, which GitHub is retiring (they currently run forced onto Node 24). Moving to `@v5` would remove the warning.
 - `src/assets/hero.png`, `src/assets/react.svg`, `src/assets/bomb svg/bomb.jfif` and `public/icons.svg` are Vite-template leftovers that nothing references.
