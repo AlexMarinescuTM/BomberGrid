@@ -33,7 +33,10 @@ export const POWERUP_KINDS: readonly PowerUpKind[] = [
   "kick",
 ];
 
-/** How long a drop waits to be collected, and how long its effect then lasts. */
+/**
+ * How long a drop waits to be collected, on every difficulty. Once collected,
+ * its effect lasts the difficulty's powerUpMs, which is this on normal.
+ */
 export const POWERUP_MS = 30000;
 
 export const POWERUP_LABEL: Record<PowerUpKind, string> = {
@@ -178,13 +181,18 @@ export function blastShapeFor(hasPierce: boolean): { range: number; crates: numb
     : { range: BLAST_RANGE, crates: BLAST_CRATES };
 }
 
-/** Adds or refreshes a power-up, so re-collecting one tops its timer back up. */
+/**
+ * Adds or refreshes a power-up, so re-collecting one tops its timer back up.
+ * It lasts `durationMs`: the difficulty's powerUpMs (40s easy, 30s normal,
+ * 20s hard).
+ */
 export function applyPowerUp(
   active: readonly ActivePowerUp[],
   kind: PowerUpKind,
-  now: number
+  now: number,
+  durationMs: number = POWERUP_MS
 ): ActivePowerUp[] {
-  const expiresAt = now + POWERUP_MS;
+  const expiresAt = now + durationMs;
   const existing = active.find((a) => a.kind === kind);
   if (!existing) return [...active, { kind, expiresAt }];
   return active.map((a) => (a.kind === kind ? { ...a, expiresAt } : a));

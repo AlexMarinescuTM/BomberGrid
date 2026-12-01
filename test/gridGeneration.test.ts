@@ -3,7 +3,7 @@ import { COLS, CRATE_CHANCE, PLAYER_SPAWN, ROWS } from "../src/bomberman.types";
 import type { CellType, Pos } from "../src/bomberman.types";
 import { MAX_ENEMIES, chooseDoorTile, enemySpawnPoints, makeEnemies, makeGrid, nearestEmptyCell } from "../src/gridGeneration";
 import type { EnemyKind } from "../src/enemyKinds";
-import { DIFFICULTIES, DIFFICULTY_IDS, GRID_SIZES, GRID_SIZE_IDS } from "../src/gameSettings";
+import { GRID_SIZES, GRID_SIZE_IDS } from "../src/gameSettings";
 
 /** `n` enemies of one kind -- for the tests that are only about spawn spots. */
 const slimes = (n: number): EnemyKind[] => Array<EnemyKind>(n).fill("slime");
@@ -299,11 +299,8 @@ describe("enemySpawnPoints: where enemies start", () => {
 
   it("keeps every enemy the game spawns at least 6 steps from the player, as the small board's corner always was", () => {
     for (const size of GRID_SIZE_IDS) {
-      const { cols, rows } = GRID_SIZES[size];
-      for (const difficulty of DIFFICULTY_IDS) {
-        const n = DIFFICULTIES[difficulty].enemies[size].length;
-        for (const p of enemySpawnPoints(cols, rows).slice(0, n)) expect(steps(p)).toBeGreaterThanOrEqual(6);
-      }
+      const { cols, rows, enemies } = GRID_SIZES[size];
+      for (const p of enemySpawnPoints(cols, rows).slice(0, enemies.length)) expect(steps(p)).toBeGreaterThanOrEqual(6);
     }
   });
 });
@@ -345,15 +342,12 @@ describe("makeGrid: spawn pockets for every enemy", () => {
 
   it("never covers a spawn point in use, on any board the game builds", () => {
     for (const size of GRID_SIZE_IDS) {
-      const { cols, rows, crateChance } = GRID_SIZES[size];
-      for (const difficulty of DIFFICULTY_IDS) {
-        const kinds = DIFFICULTIES[difficulty].enemies[size];
-        for (let i = 0; i < 40; i++) {
-          const g = makeGrid(cols, rows, crateChance, kinds.length);
-          const enemies = makeEnemies(g, kinds);
-          expect(enemies.map(at)).toEqual(enemySpawnPoints(cols, rows).slice(0, kinds.length).map(at));
-          for (const e of enemies) expect(open(g, e)).toBe(true);
-        }
+      const { cols, rows, crateChance, enemies: kinds } = GRID_SIZES[size];
+      for (let i = 0; i < 120; i++) {
+        const g = makeGrid(cols, rows, crateChance, kinds.length);
+        const enemies = makeEnemies(g, kinds);
+        expect(enemies.map(at)).toEqual(enemySpawnPoints(cols, rows).slice(0, kinds.length).map(at));
+        for (const e of enemies) expect(open(g, e)).toBe(true);
       }
     }
   });

@@ -120,6 +120,13 @@ describe("applyPowerUp / hasPowerUp", () => {
     expect(active[0].expiresAt).toBe(t0 + POWERUP_MS);
   });
 
+  it("lasts the time it is given instead (the difficulty's powerUpMs), refresh included", () => {
+    let active = applyPowerUp([], "kick", t0, 20000); // hard's
+    expect(active[0].expiresAt).toBe(t0 + 20000);
+    active = applyPowerUp(active, "kick", t0 + 5000, 20000);
+    expect(active).toEqual([{ kind: "kick", expiresAt: t0 + 25000 }]);
+  });
+
   it("holds multiple different power-ups at once", () => {
     let active = applyPowerUp([], "invincible", t0);
     active = applyPowerUp(active, "pierce", t0 + 1000);

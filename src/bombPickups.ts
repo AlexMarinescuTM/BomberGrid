@@ -1,4 +1,4 @@
-import { BOMB_PICKUP_CHANCE, CRATE_DROP_CHANCE } from "./bomberman.types";
+import { BOMB_PICKUP_CHANCE, CRATE_BOMB_SHARE, CRATE_DROP_CHANCE } from "./bomberman.types";
 import type { Pos } from "./bomberman.types";
 import { pickPowerUpKind } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
@@ -7,15 +7,17 @@ import type { PowerUpKind } from "./powerUps";
 export type CrateDropKind = "bomb" | PowerUpKind;
 export type CrateDrop = { x: number; y: number; kind: CrateDropKind };
 
-/** Odds a destroyed crate yields a power-up -- the other half of the drop roll. */
+/** Odds a destroyed crate yields a power-up on normal -- the other half of the drop roll. */
 export const CRATE_POWERUP_CHANCE = CRATE_DROP_CHANCE - BOMB_PICKUP_CHANCE;
 
 /**
  * Decides what a blast shakes out of the crates it destroys.
  *
  * Each crate gets ONE roll, partitioned: bomb pickup, then a power-up, then
- * nothing. That single roll is the whole point -- below the bomb cap, 33% is
- * the rate for the entire set of drops, not per item. Rolling each item
+ * nothing. That single roll is the whole point -- below the bomb cap,
+ * `dropChance` (the difficulty's crateDropChance: a half on easy, a third on
+ * normal, a quarter on hard) is the rate for the entire set of drops, not per
+ * item. CRATE_BOMB_SHARE of it goes to the bomb pickup, the rest to a power-up. Rolling each item
  * separately would compound (three items at 33% each is a 70% chance of
  * *something*), and a crate is a single tile that can only hold a single thing
  * anyway.
@@ -28,7 +30,7 @@ export const CRATE_POWERUP_CHANCE = CRATE_DROP_CHANCE - BOMB_PICKUP_CHANCE;
  * the budget is spent, the bomb share of the roll yields nothing -- the same
  * way a heart is not in the pool at full health. The share does not pass to
  * the power-ups, so their odds stay what they always were, which halves a
- * crate's overall drop rate (to CRATE_POWERUP_CHANCE) at the cap.
+ * crate's overall drop rate (to the power-up share) at the cap.
  * CRATE_BOMB_SHARE is the dial.
  *
  * Which power-up a crate drops scales the shield by `shieldFactor`, the
@@ -40,25 +42,28 @@ export const CRATE_POWERUP_CHANCE = CRATE_DROP_CHANCE - BOMB_PICKUP_CHANCE;
 export function chooseCrateDrops({
   brickCells,
   bombPickupBudget,
+  dropChance = CRATE_DROP_CHANCE,
   shieldFactor = 1,
   roll = Math.random,
 }: {
   brickCells: readonly Pos[];
   bombPickupBudget: number;
+  dropChance?: number;
   shieldFactor?: number;
   roll?: () => number;
 }): CrateDrop[] {
   const drops: CrateDrop[] = [];
   let budget = bombPickupBudget;
+  const bombChance = dropChance * CRATE_BOMB_SHARE;
 
   for (const c of brickCells) {
     const r = roll();
-    if (r < BOMB_PICKUP_CHANCE) {
+    if (r < bombChance) {
       if (budget > 0) {
         drops.push({ x: c.x, y: c.y, kind: "bomb" });
         budget -= 1;
       }
-    } else if (r < BOMB_PICKUP_CHANCE + CRATE_POWERUP_CHANCE) {
+    } else if (r < dropChance) {
       drops.push({ x: c.x, y: c.y, kind: pickPowerUpKind({ shieldFactor, roll }) });
     }
   }

@@ -117,6 +117,39 @@ describe("chooseCrateDrops", () => {
     });
   });
 
+  describe("with a drop chance (the difficulty's crateDropChance)", () => {
+    // a half on easy, a third (the default) on normal, a quarter on hard
+    it.each([1 / 2, 1 / 3, 1 / 4])("at %s, a crate drops something that often, half of it bomb pickups", (dropChance) => {
+      const N = 60000;
+      let bomb = 0;
+      let power = 0;
+      for (let i = 0; i < N; i++) {
+        const d = chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, dropChance });
+        if (d[0]?.kind === "bomb") bomb++;
+        else if (d.length > 0) power++;
+      }
+      expect(Math.abs((bomb + power) / N - dropChance)).toBeLessThan(0.012);
+      expect(Math.abs(bomb / N - dropChance / 2)).toBeLessThan(0.01);
+      expect(Math.abs(power / N - dropChance / 2)).toBeLessThan(0.01);
+    });
+
+    it("splits one roll at its bands: a bomb pickup, then a power-up, then nothing", () => {
+      const at = (roll: number) => chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, dropChance: 1 / 2, roll: () => roll });
+      expect(at(0.24)[0].kind).toBe("bomb"); // under a quarter
+      expect(POWERUP_KINDS).toContain(at(0.26)[0]?.kind); // a quarter to a half
+      expect(at(0.49)).toHaveLength(1);
+      expect(at(0.5)).toEqual([]); // a half and up: nothing
+      // the same roll yields nothing at hard's quarter
+      expect(chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, dropChance: 1 / 4, roll: () => 0.26 })).toEqual([]);
+    });
+
+    it("defaults to the normal rate", () => {
+      const roll = () => CRATE_DROP_CHANCE - 0.001; // just inside one-in-three
+      expect(chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, roll })).toHaveLength(1);
+      expect(chooseCrateDrops({ brickCells: one, bombPickupBudget: Infinity, roll: () => CRATE_DROP_CHANCE })).toEqual([]);
+    });
+  });
+
   describe("with a shield factor (the difficulty's shieldDropFactor)", () => {
     /** One crate's two rolls: the drop roll, held in the power-up band, then the kind roll. */
     const powerUpWithKindRoll = (kindRoll: number) => {
