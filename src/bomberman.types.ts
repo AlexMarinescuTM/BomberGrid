@@ -129,7 +129,12 @@ export type Particle = {
   color: string;
   delay: number;
   duration: number;
-  shape: "circle" | "chunk" | "spark" | "ember" | "smoke";
+  /**
+   * How it is drawn. "splinter" (a thin sliver of a crate's wood, spinning by
+   * `rotation` degrees as it flies) and "cinder" (an ember drifting up off a
+   * broken crate) are the crate's own; see crateBreakExtras.
+   */
+  shape: "circle" | "chunk" | "spark" | "ember" | "smoke" | "splinter" | "cinder";
   rotation: number;
 };
 

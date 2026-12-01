@@ -129,6 +129,15 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
   - tiles are bevelled: lit top-left, dark seam or shadow bottom-right
 
   Fire (the blast power-up, sparks) glows instead: banded from a white-hot core outwards. New or redrawn art should match.
+- **A crate breaking** (`crateBreaks.ts`, drawn by `CrateShards` and the particle loop in `bomberman.tsx`):
+  - Each crate falls apart in one of four styles chosen by its tile (shatter, crumble, burst, splinter): four quadrant shards carrying the crate's own art, plus matching chunks and dust.
+  - **Every crate also gets** (the owner asked for more when crates go):
+    - a pop on its tile (`CRATE_FLASH_MS`) and a shockwave ring growing out of it (`CRATE_RING_MS`). Both are hidden until the flame reaches the crate, and both are over within `CRATE_BREAK_MS`, when the shards are cleared away.
+    - thin splinters of light wood (`splinter` particles), flung further than the chunks and spinning, the only particles drawn rotated.
+    - embers (`cinder` particles) that drift up and flicker out over about a second.
+  - The splinters and embers come from `crateBreakExtras`, which is pure with an injectable `roll`.
+  - The owner turned down a scorch mark left on the floor and screen shake.
+  - The effects carry `data-fx` attributes, which `test/crateEffects.test.tsx` reads.
 - **The mute symbol (`SOUND_OFF_SPRITE`) is deliberately flat:** it's a UI glyph that sits with the text, not an object in the world.
 - **How the art was made:** a small offline helper shaded the shapes, and the output was then touched up by hand. The helper isn't in the repo. Only the resulting rows are, and those are what to edit.
 

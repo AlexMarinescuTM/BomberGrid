@@ -382,6 +382,35 @@ describe("respawn invulnerability", () => {
   });
 });
 
+describe("a crate breaking: splinters and embers", () => {
+  // a crate east of spawn, a spur south to retreat down, and nothing else
+  const shapesAfterBlast = (withCrate: boolean) => {
+    vi.mocked(makeGrid).mockReturnValue(
+      testGrid([{ x: 1, y: 1 }, { x: 2, y: 1, brick: withCrate }, { x: 1, y: 2 }, { x: 1, y: 3 }])
+    );
+    vi.mocked(makeEnemies).mockReturnValue(testEnemies());
+    const { result } = renderHook(() => useBombermanGame());
+    pressSpace();
+    pressKeyTap("ArrowDown");
+    pressKeyTap("ArrowDown");
+    advanceGame(BOMB_FUSE_MS + 50); // just gone off: everything it threw is still in the air
+    return result.current.particles.map((p) => p.shape);
+  };
+
+  it("a crate in the blast throws off splinters and embers", () => {
+    const shapes = shapesAfterBlast(true);
+    expect(shapes.filter((s) => s === "splinter").length).toBeGreaterThanOrEqual(5);
+    expect(shapes.filter((s) => s === "cinder").length).toBeGreaterThanOrEqual(4);
+  });
+
+  it("a blast over bare floor throws neither -- they belong to the crate", () => {
+    const shapes = shapesAfterBlast(false);
+    expect(shapes).not.toContain("splinter");
+    expect(shapes).not.toContain("cinder");
+    expect(shapes.length).toBeGreaterThan(0); // the blast's own fire and smoke are still there
+  });
+});
+
 describe("collecting a bomb pickup", () => {
   it("is audible, and raises bomb capacity by one", () => {
     const playSfx = vi.spyOn(sfx, "playSfx");
