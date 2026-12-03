@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 import "@fontsource/press-start-2p";
 import {
@@ -11,6 +11,7 @@ import {
 import type { AudioSettings, DifficultyId, GameSettings, GridSizeId } from "./gameSettings";
 import {
   ACHIEVEMENT_LIST_H,
+  BACKGROUND_ROW_H,
   FRAME_GAP,
   FRAME_PADDING,
   MENU_TITLE_DROP,
@@ -19,7 +20,7 @@ import {
   TITLE_H,
   UI_LINE_HEIGHT,
 } from "./layout";
-import { ACHIEVEMENT_ICONS, PAL, PIXEL_FONT, panelStyle } from "./pixelArt";
+import { ACHIEVEMENT_ICONS, PAL, PIXEL_FONT, lockedPalette, panelStyle } from "./pixelArt";
 import { isDifficultyComplete } from "./progress";
 import type { Progress } from "./progress";
 import { playSfx, setSoundEnabled, unlockAudio } from "./sfx";
@@ -28,6 +29,8 @@ import type { Achievement, AchievementSave } from "./achievements";
 import { PixelSprite } from "./PixelSprite";
 import MenuBackdrop from "./MenuBackdrop";
 import { FULLSCREEN_KEYS, isDesktopApp } from "./desktop";
+import { BACKGROUNDS, BACKGROUND_IDS, backgroundProgress, isBackgroundUnlocked } from "./backgrounds";
+import type { BackgroundId, BeatenBoards } from "./backgrounds";
 
 /**
  * Every menu button -- PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS, EXIT and each
@@ -79,9 +82,10 @@ const CONTROLS: readonly { action: string; keys: string }[] = [
 ];
 
 /**
- * One of the menu's own screens -- PROGRESS, OPTIONS, CONTROLS -- standing in
- * for the main buttons under the same title until BACK is pressed. All three
- * share this frame: a heading, their rows, and BACK.
+ * One of the menu's own screens -- PROGRESS, ACHIEVEMENTS, OPTIONS (and the
+ * BACKGROUNDS screen it opens), CONTROLS -- standing in for the main buttons
+ * under the same title until BACK is pressed. They all share this frame: a
+ * heading, their rows, and BACK.
  */
 function SubScreen({
   title,
@@ -381,18 +385,20 @@ function AchievementRow({
   );
 }
 
-/** The settings: board size, difficulty and sound. */
+/** The settings: board size, difficulty and sound, and the BACKGROUNDS screen. */
 function OptionsPanel({
   settings,
   onChangeSettings,
   audioSettings,
   onChangeAudioSettings,
+  onOpenBackgrounds,
   onBack,
 }: {
   settings: GameSettings;
   onChangeSettings: (next: GameSettings) => void;
   audioSettings: AudioSettings;
   onChangeAudioSettings: (next: AudioSettings) => void;
+  onOpenBackgrounds: () => void;
   onBack: () => void;
 }) {
   return (
@@ -435,7 +441,147 @@ function OptionsPanel({
           onChangeAudioSettings({ ...audioSettings, soundEnabled: next });
         }}
       />
+
+      <button onClick={withClick(onOpenBackgrounds)} style={panelButtonStyle(PAL.ui)}>
+        BACKGROUNDS
+      </button>
     </SubScreen>
+  );
+}
+
+type PreviewPiece = { rows: readonly string[]; palette: Record<string, string>; locked: Record<string, string> };
+
+/**
+ * What each background's row shows, worked out once: its crate, rock, bomb and
+ * player, each in colour and greyed for while it's locked.
+ */
+const BACKGROUND_PREVIEWS = Object.fromEntries(
+  BACKGROUND_IDS.map((id) => {
+    const { art } = BACKGROUNDS[id];
+    const pieces = [
+      { rows: art.crates[0], palette: art.crateColors },
+      { rows: art.rocks[0], palette: art.rockColors },
+      { rows: art.bombFrames[0], palette: art.bombColors },
+      { rows: art.playerFrames[0], palette: art.playerColors },
+    ];
+    return [id, pieces.map((p) => ({ ...p, locked: lockedPalette(p.palette) }))];
+  })
+) as Record<BackgroundId, PreviewPiece[]>;
+
+/**
+ * Every background, one under the other, to pick from. CLASSIC is there from
+ * the start; each of the others is greyed out and can't be picked until its
+ * difficulty has been beaten on every grid size, and shows how many it has
+ * been beaten on so far. The one picked is marked SELECTED. BACK and Escape go
+ * back to OPTIONS, where this screen is opened from.
+ */
+function BackgroundsPanel({
+  background,
+  onChangeBackground,
+  beatenBoards,
+  onBack,
+}: {
+  background: BackgroundId;
+  onChangeBackground: (id: BackgroundId) => void;
+  beatenBoards: BeatenBoards;
+  onBack: () => void;
+}) {
+  return (
+    <SubScreen title="BACKGROUNDS" onBack={onBack}>
+      {BACKGROUND_IDS.map((id) => (
+        <BackgroundRow
+          key={id}
+          id={id}
+          unlocked={isBackgroundUnlocked(beatenBoards, id)}
+          selected={id === background}
+          count={backgroundProgress(beatenBoards, id)}
+          onPick={() => onChangeBackground(id)}
+        />
+      ))}
+    </SubScreen>
+  );
+}
+
+/** One background's row: a strip of its art, its name, and whether it's picked or what unlocks it. */
+function BackgroundRow({
+  id,
+  unlocked,
+  selected,
+  count,
+  onPick,
+}: {
+  id: BackgroundId;
+  unlocked: boolean;
+  selected: boolean;
+  count: { have: number; need: number } | null;
+  onPick: () => void;
+}) {
+  const { label, unlockedBy } = BACKGROUNDS[id];
+  const statusId = useId();
+  const panel = panelStyle();
+  return (
+    <button
+      onClick={withClick(onPick)}
+      disabled={!unlocked}
+      aria-label={label}
+      aria-pressed={selected}
+      aria-describedby={statusId}
+      style={{
+        ...panel,
+        // the picked one is ringed in gold
+        boxShadow: selected ? `inset 0 0 0 2px ${PAL.gold}, ${panel.boxShadow}` : panel.boxShadow,
+        height: BACKGROUND_ROW_H,
+        boxSizing: "border-box",
+        width: "100%",
+        flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        padding: "0 14px 0 8px",
+        border: "none",
+        borderRadius: 0,
+        fontFamily: "inherit",
+        lineHeight: "inherit",
+        textAlign: "left",
+        cursor: unlocked ? "pointer" : "default",
+      }}
+    >
+      {/* on a strip of floor, the way they're seen on the board */}
+      <span
+        style={{
+          display: "flex",
+          gap: 4,
+          padding: 4,
+          background: PAL.floorB,
+          boxShadow: `inset 0 0 0 1px ${PAL.ink}`,
+          flexShrink: 0,
+        }}
+      >
+        {/* the 16x16 tiles at a clean 2x, the 32x32 bomb and player 1:1 */}
+        {BACKGROUND_PREVIEWS[id].map((piece, i) => (
+          <PixelSprite key={i} rows={piece.rows} palette={unlocked ? piece.palette : piece.locked} size={32} />
+        ))}
+      </span>
+      <span style={{ display: "flex", flexDirection: "column", gap: 6, flex: 1, minWidth: 0 }}>
+        <span style={{ fontSize: 10, letterSpacing: 1, color: unlocked ? PAL.gold : PAL.uiDim }}>{label}</span>
+        <span id={statusId} style={{ fontSize: 8, letterSpacing: 1, color: selected ? PAL.green : PAL.uiDim }}>
+          {selected ? (
+            "SELECTED"
+          ) : !unlocked && unlockedBy ? (
+            <>
+              {/* two lines, broken where it reads best; the trailing space keeps the words apart when read out */}
+              <span style={{ display: "block" }}>BEAT {DIFFICULTIES[unlockedBy].label} ON </span>
+              <span style={{ display: "block" }}>EVERY GRID SIZE</span>
+            </>
+          ) : null}
+        </span>
+      </span>
+      {!unlocked && count && (
+        <span aria-label="progress" style={{ fontSize: 8, color: PAL.gold, flexShrink: 0 }}>
+          {count.have}/{count.need}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -523,8 +669,11 @@ function withClick(fn: () => void): () => void {
   };
 }
 
-/** Which of the menu's screens is showing: its main buttons, or one of the screens they open. */
-type MenuView = "main" | "progress" | "achievements" | "options" | "controls";
+/**
+ * Which of the menu's screens is showing: its main buttons, one of the screens
+ * they open, or BACKGROUNDS, which OPTIONS opens.
+ */
+type MenuView = "main" | "progress" | "achievements" | "options" | "backgrounds" | "controls";
 
 export default function Menu({
   progress,
@@ -534,6 +683,9 @@ export default function Menu({
   onChangeSettings,
   audioSettings,
   onChangeAudioSettings,
+  beatenBoards,
+  background,
+  onChangeBackground,
   onPlay,
   onExit,
 }: {
@@ -546,12 +698,18 @@ export default function Menu({
   onChangeSettings: (next: GameSettings) => void;
   audioSettings: AudioSettings;
   onChangeAudioSettings: (next: AudioSettings) => void;
+  /** The grid sizes each difficulty has been beaten on: what unlocks the backgrounds. */
+  beatenBoards: BeatenBoards;
+  /** The background picked: always one that's unlocked. */
+  background: BackgroundId;
+  onChangeBackground: (id: BackgroundId) => void;
   onPlay: () => void;
   onExit: () => void;
 }) {
   // each screen takes the main buttons' place, under the same title
   const [view, setView] = useState<MenuView>("main");
   const backToMain = useCallback(() => setView("main"), []);
+  const backToOptions = useCallback(() => setView("options"), []);
 
   return (
     <div
@@ -624,7 +782,15 @@ export default function Menu({
             onChangeSettings={onChangeSettings}
             audioSettings={audioSettings}
             onChangeAudioSettings={onChangeAudioSettings}
+            onOpenBackgrounds={() => setView("backgrounds")}
             onBack={backToMain}
+          />
+        ) : view === "backgrounds" ? (
+          <BackgroundsPanel
+            background={background}
+            onChangeBackground={onChangeBackground}
+            beatenBoards={beatenBoards}
+            onBack={backToOptions}
           />
         ) : view === "controls" ? (
           <ControlsPanel onBack={backToMain} />

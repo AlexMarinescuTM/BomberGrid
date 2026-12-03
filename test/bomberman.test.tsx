@@ -8,6 +8,9 @@ import type { AudioSettings, GameSettings } from "../src/gameSettings";
 import { ENEMY_COLORS, GHOST_COLORS, HEART_COLORS, HEART_COLORS_DIM, IMP_COLORS } from "../src/pixelArt";
 import type { DifficultyId, GridSizeId } from "../src/gameSettings";
 import { ROAMING_POWERUP_MS } from "../src/roamingPowerUps";
+import { BACKGROUNDS, BACKGROUND_IDS } from "../src/backgrounds";
+import type { BackgroundId } from "../src/backgrounds";
+import { BOMB_COLORS, BOMB_ICON_SPRITE, spriteRuns } from "../src/pixelArt";
 
 // jsdom has no Web Audio, and sound has its own tests (sfx.test.tsx). Mocked
 // so the mute key's effect on it can be seen.
@@ -34,7 +37,11 @@ afterEach(() => {
  */
 function renderGame(
   onBackToMenu = vi.fn(),
-  { soundEnabled = true, settings = DEFAULT_SETTINGS }: { soundEnabled?: boolean; settings?: GameSettings } = {}
+  {
+    soundEnabled = true,
+    settings = DEFAULT_SETTINGS,
+    background,
+  }: { soundEnabled?: boolean; settings?: GameSettings; background?: BackgroundId } = {}
 ) {
   const onChangeAudioSettings = vi.fn();
   function WithAudioSettings() {
@@ -48,6 +55,7 @@ function renderGame(
           onChangeAudioSettings(next);
           setAudioSettings(next);
         }}
+        background={background}
       />
     );
   }
@@ -387,6 +395,12 @@ describe("sprite scale", () => {
     expect(offenders(container)).toEqual([]);
   });
 
+  it.each(BACKGROUND_IDS)("in %s, draws the player and a bomb at a whole multiple of their art", (background) => {
+    const { container } = renderGame(undefined, { background });
+    pressKey(" ");
+    expect(offenders(container)).toEqual([]);
+  });
+
   it("would catch a sprite drawn at a size that does not suit its art", () => {
     // the check itself, against a deliberately wrong drawing
     const bad = document.createElement("div");
@@ -494,5 +508,71 @@ describe("enemy types on screen", () => {
   it("the three types really are three different colour schemes", () => {
     const bodies = [ENEMY_COLORS.R, IMP_COLORS.c, GHOST_COLORS.c];
     expect(new Set(bodies).size).toBe(3);
+  });
+});
+
+describe("backgrounds on screen", () => {
+  /** Every background image on the board's tiles (and anything else drawn as one). */
+  const imagesDrawn = (container: HTMLElement) =>
+    new Set([...container.querySelectorAll<HTMLElement>("div")].map((d) => d.style.backgroundImage).filter(Boolean));
+
+  /** Whether some sprite on screen is exactly this drawing in these colours, pixel run for pixel run. */
+  const drawn = (container: HTMLElement, rows: readonly string[], palette: Record<string, string>) => {
+    const want = JSON.stringify(spriteRuns(rows, palette).map(({ x, y, width, fill }) => [x, y, width, fill]));
+    return [...container.querySelectorAll("svg")].some(
+      (svg) =>
+        JSON.stringify(
+          [...svg.querySelectorAll("rect")].map((r) => [
+            Number(r.getAttribute("x")),
+            Number(r.getAttribute("y")),
+            Number(r.getAttribute("width")),
+            r.getAttribute("fill"),
+          ])
+        ) === want
+    );
+  };
+
+  const others = (id: BackgroundId) => BACKGROUND_IDS.filter((other) => other !== id);
+
+  it.each(BACKGROUND_IDS)("in %s, the rock and the crates are its own", (id) => {
+    const { container } = renderGame(undefined, { background: id });
+    const images = imagesDrawn(container);
+    const { rockImages, crateImages } = BACKGROUNDS[id];
+    // the rock stands in the same places on every board, so both builds show
+    for (const image of rockImages) expect(images.has(image)).toBe(true);
+    expect(crateImages.some((image) => images.has(image))).toBe(true);
+    for (const other of others(id)) {
+      for (const image of [...BACKGROUNDS[other].rockImages, ...BACKGROUNDS[other].crateImages]) {
+        expect(images.has(image)).toBe(false);
+      }
+    }
+  });
+
+  it.each(BACKGROUND_IDS)("in %s, the player and the bomb are its own", (id) => {
+    const { container } = renderGame(undefined, { background: id });
+    pressKey(" ");
+    const { art } = BACKGROUNDS[id];
+    // every frame of the idle loop and the fuse is on screen, in a strip
+    for (const frame of art.playerFrames) expect(drawn(container, frame, art.playerColors)).toBe(true);
+    for (const frame of art.bombFrames) expect(drawn(container, frame, art.bombColors)).toBe(true);
+    for (const other of others(id).map((o) => BACKGROUNDS[o].art)) {
+      expect(drawn(container, other.playerFrames[0], other.playerColors)).toBe(false);
+      expect(drawn(container, other.bombFrames[0], other.bombColors)).toBe(false);
+    }
+  });
+
+  it("without a background picked, the board is CLASSIC", () => {
+    const { container } = renderGame();
+    pressKey(" ");
+    const { art, rockImages } = BACKGROUNDS.classic;
+    expect(imagesDrawn(container).has(rockImages[0])).toBe(true);
+    expect(drawn(container, art.playerFrames[0], art.playerColors)).toBe(true);
+    expect(drawn(container, art.bombFrames[0], art.bombColors)).toBe(true);
+  });
+
+  // the HUD's icons are their own 16x16 art, not the board's sprites shrunk
+  it("keeps the HUD's bomb slots in the classic bomb icon, whatever the background", () => {
+    const { container } = renderGame(undefined, { background: "warehouse" });
+    expect(drawn(container, BOMB_ICON_SPRITE, BOMB_COLORS)).toBe(true);
   });
 });

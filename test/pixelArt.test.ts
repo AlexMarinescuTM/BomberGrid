@@ -13,8 +13,6 @@ import {
   DOOR_SHUT_SPRITE,
   WALL_COLORS,
   WALL_SPRITES,
-  crateImage,
-  wallImage,
   spriteDataUri,
   spriteRuns,
   BOMB_FUSE_FRAMES,
@@ -364,38 +362,6 @@ describe("spriteDataUri", () => {
     expect(payload).not.toContain("#");
     expect(payload).toContain("%23"); // the colours are in there, encoded
     expect(payload).not.toContain("<");
-  });
-});
-
-describe("wallImage", () => {
-  it("gives neighbouring rock different splits, so a run of it is not repeated", () => {
-    expect(wallImage(0, 0)).not.toBe(wallImage(1, 0));
-  });
-
-  it("is stable for a given tile", () => {
-    expect(wallImage(3, 4)).toBe(wallImage(3, 4));
-  });
-
-  it("handles every tile on any board without falling off the list", () => {
-    for (let y = 0; y < 20; y++) {
-      for (let x = 0; x < 20; x++) expect(wallImage(x, y)).toBeTruthy();
-    }
-  });
-});
-
-describe("crateImage", () => {
-  it("gives neighbouring crates different builds, so a field is not wallpaper", () => {
-    expect(crateImage(0, 0)).not.toBe(crateImage(1, 0));
-  });
-
-  it("is stable for a given tile", () => {
-    expect(crateImage(3, 4)).toBe(crateImage(3, 4));
-  });
-
-  it("handles every tile on any board without falling off the list", () => {
-    for (let y = 0; y < 20; y++) {
-      for (let x = 0; x < 20; x++) expect(crateImage(x, y)).toBeTruthy();
-    }
   });
 });
 

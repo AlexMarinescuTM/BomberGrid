@@ -6,7 +6,9 @@ import { NO_PROGRESS } from "../src/progress";
 import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID, NO_ACHIEVEMENTS } from "../src/achievements";
 import { ACHIEVEMENT_ICONS } from "../src/pixelArt";
 import { FULLSCREEN_KEYS } from "../src/desktop";
-import { ACHIEVEMENT_LIST_H } from "../src/layout";
+import { ACHIEVEMENT_LIST_H, BACKGROUND_ROW_H } from "../src/layout";
+import { BACKGROUNDS, BACKGROUND_IDS, NO_BEATEN_BOARDS } from "../src/backgrounds";
+import type { BackgroundId } from "../src/backgrounds";
 
 // The real playSfx/unlockAudio/setSoundEnabled go through the Web Audio API,
 // which jsdom doesn't have -- and this file isn't testing that machinery
@@ -42,6 +44,9 @@ function renderMenu(overrides: Partial<React.ComponentProps<typeof Menu>> = {}) 
     onChangeSettings: vi.fn(),
     audioSettings: DEFAULT_AUDIO_SETTINGS,
     onChangeAudioSettings: vi.fn(),
+    beatenBoards: NO_BEATEN_BOARDS,
+    background: "classic" as const,
+    onChangeBackground: vi.fn(),
     onPlay: vi.fn(),
     onExit: vi.fn(),
     ...overrides,
@@ -560,5 +565,153 @@ describe("ACHIEVEMENTS", () => {
     expect(onResetProgress).not.toHaveBeenCalled();
     expect(onPlay).not.toHaveBeenCalled();
     expect(onExit).not.toHaveBeenCalled();
+  });
+});
+
+describe("BACKGROUNDS", () => {
+  const ALL_SIZES = ["small", "medium", "large"] as const;
+  const openBackgrounds = (overrides: Partial<React.ComponentProps<typeof Menu>> = {}) => {
+    const props = renderMenu(overrides);
+    openOptions();
+    fireEvent.click(screen.getByRole("button", { name: "BACKGROUNDS" }));
+    return props;
+  };
+  const row = (id: BackgroundId) => screen.getByRole<HTMLButtonElement>("button", { name: BACKGROUNDS[id].label });
+  /** The colours a row's art is drawn in. */
+  const fills = (el: HTMLElement) => [...new Set([...el.querySelectorAll("rect")].map((r) => r.getAttribute("fill")!))];
+  /** How far along the row says it is ("2/3"), or null when it shows none. */
+  const shownProgress = (el: HTMLElement) => el.querySelector('[aria-label="progress"]')?.textContent ?? null;
+  /** What the row says under its name: what unlocks it, or SELECTED. */
+  const status = (el: HTMLElement) => document.getElementById(el.getAttribute("aria-describedby")!)!.textContent;
+  /** lockedPalette's greys: equal red and green, a cool tint of blue. */
+  const isGreyed = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return r === g && b - r === 14;
+  };
+
+  it("is a button on OPTIONS, under the settings", () => {
+    renderMenu();
+    openOptions();
+    const labels = screen.getAllByRole("button").map((b) => b.textContent);
+    expect(labels.slice(-2)).toEqual(["BACKGROUNDS", "BACK"]);
+  });
+
+  it("opens in place of OPTIONS and lists all four backgrounds, in order", () => {
+    openBackgrounds();
+    expect(screen.getByRole("heading", { name: "BACKGROUNDS" })).not.toBeNull();
+    expect(screen.getByText("BOMBER GRID")).not.toBeNull(); // under the same title
+    expect(screen.queryByText("GRID SIZE")).toBeNull();
+    const rows = screen.getAllByRole("button").filter((b) => b.textContent !== "BACK");
+    expect(rows.map((b) => b.getAttribute("aria-label"))).toEqual(["CLASSIC", "WORKSITE", "WAREHOUSE", "RUINS"]);
+  });
+
+  it("with nothing beaten, CLASSIC is picked and the other three are locked", () => {
+    openBackgrounds();
+    expect(row("classic").disabled).toBe(false);
+    expect(row("classic").getAttribute("aria-pressed")).toBe("true");
+    for (const id of ["worksite", "warehouse", "ruins"] as const) {
+      expect(row(id).disabled).toBe(true);
+      expect(row(id).getAttribute("aria-pressed")).toBe("false");
+    }
+  });
+
+  it("says what unlocks each locked one, and how many grid sizes are done", () => {
+    openBackgrounds({ beatenBoards: { easy: ["small", "large"], normal: [], hard: ["medium"] } });
+    expect(status(row("worksite"))).toBe("BEAT EASY ON EVERY GRID SIZE");
+    expect(status(row("warehouse"))).toBe("BEAT NORMAL ON EVERY GRID SIZE");
+    expect(status(row("ruins"))).toBe("BEAT HARD ON EVERY GRID SIZE");
+    expect(shownProgress(row("worksite"))).toBe("2/3");
+    expect(shownProgress(row("warehouse"))).toBe("0/3");
+    expect(shownProgress(row("ruins"))).toBe("1/3");
+    expect(shownProgress(row("classic"))).toBeNull(); // nothing to unlock
+  });
+
+  it("a locked one can't be picked", () => {
+    const { onChangeBackground } = openBackgrounds({ beatenBoards: { ...NO_BEATEN_BOARDS, easy: ["small", "medium"] } });
+    fireEvent.click(row("worksite"));
+    expect(onChangeBackground).not.toHaveBeenCalled();
+  });
+
+  it("once its difficulty is beaten on every grid size, it unlocks and can be picked, with a click", () => {
+    const { onChangeBackground } = openBackgrounds({ beatenBoards: { ...NO_BEATEN_BOARDS, normal: ALL_SIZES } });
+    expect(row("warehouse").disabled).toBe(false);
+    expect(shownProgress(row("warehouse"))).toBeNull();
+    expect(row("worksite").disabled).toBe(true); // the others stay locked
+    expect(row("ruins").disabled).toBe(true);
+
+    vi.mocked(playSfx).mockClear();
+    fireEvent.click(row("warehouse"));
+    expect(onChangeBackground).toHaveBeenCalledWith("warehouse");
+    expect(playSfx).toHaveBeenCalledWith("click");
+    expect(screen.getByRole("heading", { name: "BACKGROUNDS" })).not.toBeNull(); // still on the screen
+  });
+
+  it("CLASSIC can always be picked back", () => {
+    const { onChangeBackground } = openBackgrounds({
+      beatenBoards: { ...NO_BEATEN_BOARDS, hard: ALL_SIZES },
+      background: "ruins",
+    });
+    fireEvent.click(row("classic"));
+    expect(onChangeBackground).toHaveBeenCalledWith("classic");
+  });
+
+  it("marks the one picked SELECTED, and rings it", () => {
+    openBackgrounds({ beatenBoards: { ...NO_BEATEN_BOARDS, normal: ALL_SIZES }, background: "warehouse" });
+    expect(row("warehouse").getAttribute("aria-pressed")).toBe("true");
+    expect(row("classic").getAttribute("aria-pressed")).toBe("false");
+    expect(status(row("warehouse"))).toBe("SELECTED");
+    expect(status(row("classic"))).toBe("");
+    expect(row("warehouse").style.boxShadow).not.toBe(row("classic").style.boxShadow);
+  });
+
+  it("shows each background's crate, rock, bomb and player, at 32px", () => {
+    openBackgrounds();
+    for (const id of BACKGROUND_IDS) {
+      const sprites = [...row(id).querySelectorAll("svg")];
+      expect(sprites.map((s) => s.getAttribute("viewBox"))).toEqual(["0 0 16 16", "0 0 16 16", "0 0 32 32", "0 0 32 32"]);
+      for (const s of sprites) expect(s.getAttribute("width")).toBe("32");
+    }
+  });
+
+  it("draws an unlocked one in its own colours, and a locked one greyed", () => {
+    openBackgrounds({ beatenBoards: { ...NO_BEATEN_BOARDS, easy: ALL_SIZES } });
+    const { art } = BACKGROUNDS.worksite;
+    const ownColours = new Set(
+      [art.crateColors, art.rockColors, art.bombColors, art.playerColors].flatMap((p) => Object.values(p))
+    );
+    const worksite = fills(row("worksite"));
+    for (const fill of worksite) expect(ownColours.has(fill)).toBe(true);
+    expect(worksite).toContain(art.playerColors.w); // the hi-vis vest
+
+    const ruins = fills(row("ruins"));
+    expect(ruins.length).toBeGreaterThan(4);
+    for (const fill of ruins) expect(isGreyed(fill)).toBe(true);
+  });
+
+  it("gives every row its declared height", () => {
+    openBackgrounds();
+    for (const id of BACKGROUND_IDS) expect(row(id).style.height).toBe(`${BACKGROUND_ROW_H}px`);
+  });
+
+  it("BACK and Escape go back to OPTIONS, where it was opened from", () => {
+    openBackgrounds();
+    fireEvent.click(screen.getByText("BACK"));
+    expect(screen.getByText("GRID SIZE")).not.toBeNull();
+    expect(screen.queryByText("PLAY")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "BACKGROUNDS" }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(screen.getByText("GRID SIZE")).not.toBeNull();
+    expect(screen.queryByText("PLAY")).toBeNull();
+  });
+
+  it("opening it and going back changes nothing and starts nothing", () => {
+    const { onChangeBackground, onChangeSettings, onPlay } = openBackgrounds();
+    fireEvent.click(screen.getByText("BACK"));
+    expect(onChangeBackground).not.toHaveBeenCalled();
+    expect(onChangeSettings).not.toHaveBeenCalled();
+    expect(onPlay).not.toHaveBeenCalled();
   });
 });

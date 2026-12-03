@@ -4,6 +4,8 @@ import Bomberman from "../src/bomberman";
 import { BOMB_FUSE_MS } from "../src/bomberman.types";
 import { CRATE_FLASH_MS, CRATE_RING_MS } from "../src/crateBreaks";
 import { DEFAULT_SETTINGS } from "../src/gameSettings";
+import { BACKGROUNDS, BACKGROUND_IDS, tileImage } from "../src/backgrounds";
+import type { BackgroundId } from "../src/backgrounds";
 
 // A crate breaking, on screen: the pop and the shockwave ring drawn with its
 // shards, and the splinters and embers among the particles. The real board,
@@ -36,13 +38,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function renderGame() {
+function renderGame(background?: BackgroundId) {
   return render(
     <Bomberman
       settings={DEFAULT_SETTINGS}
       onBackToMenu={vi.fn()}
       audioSettings={{ soundEnabled: false }}
       onChangeAudioSettings={vi.fn()}
+      background={background}
     />
   );
 }
@@ -108,5 +111,48 @@ describe("a crate breaking, on screen", () => {
       expect(parseInt(e.style.width)).toBeLessThanOrEqual(3); // a speck
       expect(e.style.animation).toContain("px-cinder");
     }
+  });
+});
+
+describe("a crate breaking, in each background", () => {
+  /** "#rrggbb" as the browser reads a colour back out of a style. */
+  const rgb = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return `rgb(${r}, ${g}, ${b})`;
+  };
+  const shards = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>("div")].filter((d) =>
+      /^crate-(shatter|crumble|burst|splinter) /.test(d.style.animation)
+    );
+  const chunks = (container: HTMLElement) =>
+    [...container.querySelectorAll<HTMLElement>("div")].filter(
+      (d) => d.style.animation.startsWith("px-shard") && d.style.background !== ""
+    );
+
+  it.each(BACKGROUND_IDS)("in %s, the pieces carry its crate and its outline", (id) => {
+    const { container } = renderGame(id);
+    breakTheCrate();
+    const { art, crateImages } = BACKGROUNDS[id];
+    const pieces = shards(container);
+    expect(pieces).toHaveLength(4);
+    for (const piece of pieces) {
+      // the crate stood at (2, 1)
+      expect(piece.style.backgroundImage).toBe(tileImage(crateImages, 2, 1));
+      expect(piece.style.boxShadow).toContain(art.debris.ink);
+    }
+  });
+
+  it.each(BACKGROUND_IDS)("in %s, the splinters and chunks are its own colours", (id) => {
+    const { container } = renderGame(id);
+    breakTheCrate();
+    const { debris } = BACKGROUNDS[id].art;
+    const splinters = fx(container, "splinter");
+    expect(splinters.length).toBeGreaterThan(0);
+    for (const s of splinters) {
+      expect(debris.splinters.map(rgb)).toContain(s.style.background);
+      expect(s.style.boxShadow).toContain(debris.ink);
+    }
+    const flung = chunks(container).map((c) => c.style.background);
+    expect(flung).toContain(rgb(debris.chunk));
   });
 });
