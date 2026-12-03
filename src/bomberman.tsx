@@ -26,7 +26,7 @@ import {
   boardSizeFor,
 } from "./layout";
 import { BOMB_KICK_MS } from "./bombKick";
-import { CRATE_BREAK_MS, CRATE_FLASH_MS, CRATE_RING_MS, crateShards } from "./crateBreaks";
+import { CRATE_BREAK_MS, CRATE_FLASH_MS, CRATE_RING_MS, SPLINTER_COLORS, crateShards } from "./crateBreaks";
 import type { CrateBreak } from "./crateBreaks";
 import { POWERUP_LABEL, secondsLeft } from "./powerUps";
 import type { PowerUpKind } from "./powerUps";
@@ -37,7 +37,6 @@ import {
   BLAST_SPRITE,
   BOMB_COLORS,
   BOMB_COLORS_DIM,
-  BOMB_FUSE_FRAMES,
   BOMB_ICON_SPRITE,
   BOOT_COLORS,
   BOOT_ICON_SPRITE,
@@ -61,15 +60,12 @@ import {
   DOOR_OPEN_SPRITE,
   DOOR_SHUT_SPRITE,
   PIXEL_FONT,
-  PLAYER_COLORS,
-  PLAYER_IDLE_FRAMES,
   PLAYER_IDLE_MS,
-  brickTileStyle,
-  crateImage,
   floorTileStyle,
   panelStyle,
-  wallTileStyle,
 } from "./pixelArt";
+import { BACKGROUNDS, DEFAULT_BACKGROUND, tileImage } from "./backgrounds";
+import type { BackgroundId } from "./backgrounds";
 import { AnimatedPixelSprite, PixelSprite, SPRITE_STRIP_KEYFRAMES } from "./PixelSprite";
 import type { AchievementEvent } from "./achievements";
 import { useAchievementTracker } from "./useAchievementTracker";
@@ -203,9 +199,20 @@ const EMBERS = [
 // the piece shows exactly the corner it broke off from. So the boards, nails
 // and bracket ends stay on the pieces as they tumble away, rather than the
 // crate becoming four anonymous brown squares the instant it is hit.
-function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
+function CrateShards({
+  cb,
+  cell,
+  image,
+  ink,
+}: {
+  cb: CrateBreak;
+  cell: number;
+  /** The image the intact crate was drawn with. */
+  image: string;
+  /** The dark edge round each piece: the background's crate outline. */
+  ink: string;
+}) {
   const half = cell / 2;
-  const image = crateImage(cb.x, cb.y);
   return (
     <div
       style={{
@@ -235,7 +242,7 @@ function CrateShards({ cb, cell }: { cb: CrateBreak; cell: number }) {
               backgroundPosition: `${-s.qx * half}px ${-s.qy * half}px`,
               // a dark edge all round, so the freshly split faces read as
               // broken rather than as a neatly cut tile
-              boxShadow: `inset 0 0 0 1px ${PAL.brickInk}`,
+              boxShadow: `inset 0 0 0 1px ${ink}`,
               animation: `crate-${cb.variant} ${CRATE_BREAK_MS}ms steps(6) ${cb.delay}ms forwards`,
               "--sx": `${s.sx}px`,
               "--sy": `${s.sy}px`,
@@ -318,6 +325,7 @@ export default function Bomberman({
   onChangeAudioSettings,
   onStageCleared,
   onAchievementEvent,
+  background = DEFAULT_BACKGROUND,
 }: {
   settings: GameSettings;
   onBackToMenu: () => void;
@@ -328,7 +336,11 @@ export default function Bomberman({
   onStageCleared?: (stage: number) => void;
   /** Told about kills and power-up feats, for the achievements (see useAchievementTracker). */
   onAchievementEvent?: (event: AchievementEvent) => void;
+  /** How the board looks: its crates and rock, the bomb and the player (backgrounds.ts). */
+  background?: BackgroundId;
 }) {
+  const look = BACKGROUNDS[background];
+  const { art } = look;
   const {
     grid,
     door,
@@ -629,9 +641,9 @@ export default function Bomberman({
             const blast = explodedMap.get(key);
             const tile =
               type === "wall"
-                ? wallTileStyle(x, y)
+                ? { backgroundImage: tileImage(look.rockImages, x, y), backgroundSize: "100% 100%" }
                 : type === "brick"
-                  ? brickTileStyle(x, y)
+                  ? { backgroundImage: tileImage(look.crateImages, x, y), backgroundSize: "100% 100%" }
                   : floorTileStyle(x, y);
             return (
               <React.Fragment key={key}>
@@ -695,7 +707,13 @@ export default function Bomberman({
 
         {/* crates coming apart */}
         {crateBreaks.map((cb) => (
-          <CrateShards key={cb.id} cb={cb} cell={cell} />
+          <CrateShards
+            key={cb.id}
+            cb={cb}
+            cell={cell}
+            image={tileImage(look.crateImages, cb.x, cb.y)}
+            ink={art.debris.ink}
+          />
         ))}
 
         {/* bombs */}
@@ -716,8 +734,8 @@ export default function Bomberman({
             {/* the fuse burns down across the bomb's whole fuse time, so the
                 spark reaching the cap lines up with it going off */}
             <AnimatedPixelSprite
-              frames={BOMB_FUSE_FRAMES}
-              palette={BOMB_COLORS}
+              frames={art.bombFrames}
+              palette={art.bombColors}
               size={spritePx}
               durationMs={BOMB_FUSE_MS}
               loop={false}
@@ -831,8 +849,8 @@ export default function Bomberman({
           }}
         >
           <AnimatedPixelSprite
-            frames={PLAYER_IDLE_FRAMES}
-            palette={PLAYER_COLORS}
+            frames={art.playerFrames}
+            palette={art.playerColors}
             size={spritePx}
             durationMs={PLAYER_IDLE_MS}
             paused={playerDeath !== null}
@@ -861,8 +879,9 @@ export default function Bomberman({
                     height: 2,
                     marginLeft: -length / 2,
                     marginTop: -1,
-                    background: p.color,
-                    boxShadow: `0 1px 0 ${PAL.brickInk}`, // its shaded underside
+                    // the classic wood's colours, swapped for this crate's own
+                    background: art.debris.splinters[SPLINTER_COLORS.indexOf(p.color)] ?? p.color,
+                    boxShadow: `0 1px 0 ${art.debris.ink}`, // its shaded underside
                     pointerEvents: "none",
                     zIndex: 6,
                     opacity: 0,
@@ -909,7 +928,7 @@ export default function Bomberman({
             p.shape === "smoke"
               ? PAL.smoke
               : p.shape === "chunk"
-                ? PAL.brickMid
+                ? art.debris.chunk
                 : p.color;
           return (
             <div
