@@ -13,6 +13,7 @@ import {
   ACHIEVEMENT_LIST_H,
   FRAME_GAP,
   FRAME_PADDING,
+  MENU_TITLE_DROP,
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   TITLE_H,
@@ -587,7 +588,8 @@ export default function Menu({
           height: TITLE_H,
           lineHeight: `${TITLE_H}px`,
           letterSpacing: 2,
-          margin: 0,
+          // a little way down, centred on a row of the floor's slabs
+          margin: `${MENU_TITLE_DROP}px 0 0`,
           color: PAL.gold,
           textShadow: `3px 3px 0 ${PAL.ink}`,
         }}

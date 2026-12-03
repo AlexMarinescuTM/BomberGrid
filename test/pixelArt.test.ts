@@ -35,6 +35,8 @@ import {
   FLOOR_COLORS,
   FLOOR_SPRITES,
   floorImage,
+  floorSlab,
+  tintPalette,
   HEART_COLORS,
   HEART_COLORS_DIM,
   HEART_DROP_SPRITE,
@@ -275,6 +277,28 @@ describe("floorImage", () => {
       }
     }
     expect(seen.size).toBe(FLOOR_COLORS.length * FLOOR_SPRITES.length);
+  });
+
+  it("draws the slab floorSlab names for the tile", () => {
+    for (let y = 0; y < 12; y++) {
+      for (let x = 0; x < 12; x++) {
+        const { tone, layout } = floorSlab(x, y);
+        expect(floorImage(x, y)).toBe(spriteDataUri(FLOOR_SPRITES[layout], FLOOR_COLORS[tone]));
+      }
+    }
+  });
+});
+
+describe("tintPalette", () => {
+  it("moves every colour part of the way towards another, keeping the keys", () => {
+    expect(tintPalette({ k: "#000000", w: "#ffffff" }, "#ffffff", 0.5)).toEqual({ k: "#808080", w: "#ffffff" });
+    expect(tintPalette({ a: "#204060" }, "#000000", 0.25)).toEqual({ a: "#183048" });
+  });
+
+  it("leaves a palette alone at 0 and lands on the target at 1", () => {
+    const palette = { a: "#17172a", b: "#44446c" };
+    expect(tintPalette(palette, "#1e164f", 0)).toEqual(palette);
+    expect(tintPalette(palette, "#1e164f", 1)).toEqual({ a: "#1e164f", b: "#1e164f" });
   });
 });
 
