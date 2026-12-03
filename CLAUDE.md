@@ -53,7 +53,13 @@ Notes:
 - "Require branch up to date" is deliberately **off**: each `dev` → `main` merge commit would otherwise leave `dev` permanently "out of date", and updating `dev` would itself need another PR.
 - Lint is not part of the gate (it isn't clean yet).
 
-**Owner's standing rule: do not commit, push, or open/merge PRs unless explicitly asked in that turn.** Implementing and verifying a change is not permission to commit it.
+**Owner's standing rule for every code change:**
+
+1. **Create a new branch first**, cut from an up-to-date `dev`, and change the code only on that branch.
+2. **Stage the changed files** (`git add`) when the change is done and verified.
+3. **Stop there.** The owner checks the staged files before anything else happens. Don't commit, push, or open/merge PRs unless the owner explicitly asks for it in that turn.
+
+Implementing and verifying a change is not permission to commit it, and neither is a loose phrase like "move it to the branch".
 
 ## Architecture
 
@@ -65,9 +71,18 @@ Notes:
 - The main buttons are PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS and EXIT. Each of the middle four opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
 - OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, one under the other, in a Steam-style layout (the owner's request).
   - Each row has its icon on the left, its name on top beside it, and a few-word `description` underneath. A locked one shows its icon greyed. A counted one that isn't done yet shows how far along it is on the right (`7/25`).
-  - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`). It's focusable, so the keyboard can scroll it too.
+  - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`, 380px). It's focusable, so the keyboard can scroll it too.
+    - It's the menu's tallest screen. A test in `test/layout.test.ts` adds up its heights against the column under the title and wants some slack, so lowering the title further or growing the list fails there first.
   - There is no hover tooltip any more: everything it showed is on the row.
-- **The menu's background is alive** (`MenuBackdrop.tsx` draws it; `menuBackdropScene.ts` says what goes where), behind every menu screen: an indigo gradient with the board's 32px grid faintly over it, bombs pulsing and going off in the game's plus-shaped blast (with sparks) around the edges, the hero and all three enemy types drifting across behind the buttons, and crates floating in from the edges that blow apart in the margins the way the game's crates do (a fireball drawn over the pieces, the four quarters flying off along the game's own `crateShards` paths, each crate a different break style, and chips of wood), then come round again. It's pure CSS animation (no timers, state or frame loop), hidden from screen readers and the mouse, at `zIndex` 0 under the title and the buttons' column (both `zIndex` 1; the buttons and panels are opaque, so things pass behind them). Positions and rhythms are fixed (`MENU_BOOMS`, `MENU_FLYERS`, `MENU_CRATES`), each bomb and crate on its own period so the pattern drifts. A crate flies for the first `MENU_CRATE_BREAK_AT` (60%) of its period and breaks there; the keyframes use CSS variables (`--from`/`--to`, `--sx`/`--sy`/`--sr`/`--end`) so one set serves every crate, and the percentage is rounded because some fractions leave floating-point leftovers in the CSS. `prefers-reduced-motion` hides everything that moves and keeps the colour. The game and exit screens keep the plain dark.
+- **The menu's background is the board's floor, still** (the owner's pick from a set of still options; the animated backdrop it replaced was turned down: "no more flying objects").
+  - `MenuBackdrop.tsx` draws it behind every menu screen; the art is "the menu's floor" in `pixelArt.ts`.
+  - The board's own slabs (`FLOOR_SPRITES`), laid out as the board lays them (`floorSlab`, which `floorImage` also uses), at 32px (`MENU_TILE`, a clean 2× of the 16px art).
+  - Its colours are `FLOOR_COLORS` tinted 45% of the way to the menu's indigo (`MENU_FLOOR_COLORS` = `tintPalette(..., MENU_INDIGO, MENU_FLOOR_TINT)`).
+  - 600px is 18.75 rows, so the rows start at `MENU_FLOOR_TOP` (-4px) and are cut evenly at the top and the bottom.
+  - It's one SVG image on one element (`menuFloorImage`: six slabs defined once, then a `<use>` per tile), built once at module load. Nothing on it moves, there are no keyframes, and there's nothing for reduced motion to switch off.
+  - Hidden from screen readers and the mouse, at `zIndex` 0 under the title and the buttons' column (both `zIndex` 1).
+  - The game and exit screens keep the plain dark.
+- **The title sits lower than the frame's padding** (the owner asked for it a bit further down): `MENU_TITLE_DROP` (19px) centres it on the floor's second row of slabs. It's worked out from the floor, so moving the floor moves the title with it. The buttons' column is centred in what's left below.
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
 - **Progress and achievements are saved; settings are not.** The rest of this list is about progress; achievements follow the same rules (see "Achievements").
   - `App` loads progress from `localStorage` on start.
@@ -109,7 +124,7 @@ Notes:
 
 ### Art
 
-All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen and the menu backdrop). A blast tile's fireball is `BLAST_FILL`, also shared by both.
+All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen). A blast tile's fireball is `BLAST_FILL`.
 
 - **Three sizes of art:**
   - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
@@ -122,7 +137,7 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
     - The kill goals climb from a squashed slime (`PEST_ICON`) to a skull, a pair of bombs and a full blast.
     - TREASURE HUNTER is a chest, POWER TRIP a lightning bolt, and FULL BESTIARY a book.
     - COMPLETIONIST keeps the trophy cup (`TROPHY_ICON_SPRITE`, the star's gold ramp), which the unlock pop-up also draws. `TROPHY_COLORS_LOCKED` is just `lockedPalette(TROPHY_COLORS)`.
-  - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better.
+  - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better. The menu's background reuses the floor slabs, tinted (see "The menu" above).
 - **The 16-bit style** (everything follows it):
   - each material has its own 4–5 tone ramp, lit from the top-left
   - outlines are a dark shade of the material, not flat black (darkest on the shadow side)
@@ -273,7 +288,13 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
   - The achievement tests make a real kill: a fake board with one enemy sealed beside spawn (its only way out is the bomb's tile, and enemies never step on bombs), then Space, two steps south and the fuse. That describe runs on fake timers, unlike the rest of the file, and puts the real `makeGrid` back afterwards because the shared `beforeEach` only clears its calls.
 - `test/useAchievementTracker.test.tsx` drives the tracker with plain props (enemies going down, power-ups coming and going, new rounds), including under StrictMode. `test/AchievementToast.test.tsx` checks the chime plays once under StrictMode and the timing.
-- `test/MenuBackdrop.test.tsx` checks the menu background's contents (every character flying, each bomb's blast shape and sparks, each crate's pieces following the game's shard paths and its art, the fireball over them), that the crates blow up clear of the title and buttons, that it stays behind and out of the way, that it carries its own keyframes, and the reduced-motion rule. What it looks like in motion was checked in a browser, not in tests.
+- `test/MenuBackdrop.test.tsx` decodes the menu's floor image and checks it:
+  - every slab is the one the board would lay on that tile, and the slabs cover the screen with the rows cut evenly;
+  - each slab is the floor's own art at 2×, in its tone's tinted colours, and the tint is `MENU_FLOOR_TINT` of the way to the indigo;
+  - it's still (no children, no animation) and stays behind and out of the way;
+  - the title sits centred on the floor's second row.
+
+  How it looks was checked in a browser.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.

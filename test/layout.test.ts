@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+  ACHIEVEMENT_LIST_H,
   BOARD_MAX_H,
   BOARD_MAX_W,
   FOOTER_H,
   FRAME_GAP,
   FRAME_PADDING,
   HUD_H,
+  MENU_TITLE_DROP,
   POWERUP_STRIP_H,
   SCREEN_HEIGHT,
   SCREEN_WIDTH,
   TITLE_H,
+  UI_LINE_HEIGHT,
   boardSizeFor,
   cellSizeFor,
   displayScale,
@@ -31,6 +34,16 @@ describe("the fixed screen", () => {
     expect(chrome + BOARD_MAX_H).toBe(SCREEN_HEIGHT);
     expect(BOARD_MAX_W).toBe(SCREEN_WIDTH - FRAME_PADDING * 2);
     expect(BOARD_MAX_H).toBeGreaterThan(0);
+  });
+
+  // The menu's tallest screen. Its sizes are Menu.tsx's: the heading (12px text
+  // with 4px under it), the unlocked count (9px text), the list, and BACK (12px
+  // text on 16px of padding above and below), 14px apart.
+  it("fits the ACHIEVEMENTS screen under the menu's lowered title, with some slack", () => {
+    const line = (px: number) => px * UI_LINE_HEIGHT;
+    const achievements = line(12) + 4 + line(9) + ACHIEVEMENT_LIST_H + (line(12) + 32) + 14 * 3;
+    const column = SCREEN_HEIGHT - FRAME_PADDING * 2 - MENU_TITLE_DROP - TITLE_H - FRAME_GAP;
+    expect(column - achievements).toBeGreaterThanOrEqual(10);
   });
 });
 

@@ -56,7 +56,7 @@ export const PAL = {
 
 /**
  * One tile of blast: a hard-banded fireball, concentric rings with no soft
- * falloff anywhere. The game's explosions and the menu's background both use it.
+ * falloff anywhere. The game's explosions use it.
  */
 export const BLAST_FILL = `radial-gradient(circle, ${PAL.fire0} 0 20%, ${PAL.fire1} 20% 42%, ${PAL.fire2} 42% 64%, ${PAL.fire3} 64% 84%, transparent 84%)`;
 
@@ -1994,11 +1994,22 @@ const FLOOR_IMAGES = FLOOR_COLORS.map((palette) =>
   FLOOR_SPRITES.map((rows) => spriteDataUri(rows, palette))
 );
 
-/** The slab on a given tile: tone by checkerboard, layout scattered so it does not run in diagonals. */
+/**
+ * Which slab lies on a given tile: its tone (FLOOR_COLORS) by checkerboard, and
+ * its layout (FLOOR_SPRITES) scattered so it does not run in diagonals.
+ */
+export function floorSlab(x: number, y: number): { tone: number; layout: number } {
+  const n = FLOOR_SPRITES.length;
+  return {
+    tone: (((x + y) % 2) + 2) % 2,
+    layout: (((x * 7 + y * 11 + ((x * y) % 5)) % n) + n) % n,
+  };
+}
+
+/** The slab on a given tile. */
 export function floorImage(x: number, y: number): string {
-  const tone = FLOOR_IMAGES[(((x + y) % 2) + 2) % 2];
-  const n = tone.length;
-  return tone[(((x * 7 + y * 11 + ((x * y) % 5)) % n) + n) % n];
+  const { tone, layout } = floorSlab(x, y);
+  return FLOOR_IMAGES[tone][layout];
 }
 
 export function floorTileStyle(x: number, y: number): CSSProperties {
@@ -2006,4 +2017,71 @@ export function floorTileStyle(x: number, y: number): CSSProperties {
     backgroundImage: floorImage(x, y),
     backgroundSize: "100% 100%",
   };
+}
+
+// --- the menu's floor ----------------------------------------------------------
+// The menu stands on the board's own floor: the same slabs, laid out the same
+// way, tinted towards the menu's indigo so the screen keeps its colour and the
+// floor stays quiet behind the buttons. It is still: nothing on it moves.
+
+/** The menu's colour, which its floor is tinted towards. */
+export const MENU_INDIGO = "#1e164f";
+/** How far the floor's colours are pulled towards MENU_INDIGO. */
+export const MENU_FLOOR_TINT = 0.45;
+
+/** Every colour of a palette moved `amount` of the way (0 to 1) towards `toward`. */
+export function tintPalette(
+  palette: Record<string, string>,
+  toward: string,
+  amount: number
+): Record<string, string> {
+  const channels = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+  const target = channels(toward);
+  return Object.fromEntries(
+    Object.entries(palette).map(([key, color]) => [
+      key,
+      "#" +
+        channels(color)
+          .map((v, i) => Math.round(v + (target[i] - v) * amount).toString(16).padStart(2, "0"))
+          .join(""),
+    ])
+  );
+}
+
+/** FLOOR_COLORS, tone for tone, tinted to the menu. */
+export const MENU_FLOOR_COLORS: readonly Record<string, string>[] = FLOOR_COLORS.map((palette) =>
+  tintPalette(palette, MENU_INDIGO, MENU_FLOOR_TINT)
+);
+
+/**
+ * The menu's whole floor as one SVG image, `width` x `height`: slabs `tile`px
+ * square (a whole multiple of the 16px art), laid out as the board lays them,
+ * with the first row starting `top`px down. One image rather than hundreds of
+ * tiles, so the background is a single element; each slab is drawn once and
+ * placed with <use>.
+ */
+export function menuFloorImage(width: number, height: number, tile: number, top: number): string {
+  const scale = tile / 16;
+  const slabs = MENU_FLOOR_COLORS.flatMap((palette, tone) =>
+    FLOOR_SPRITES.map((rows, layout) => {
+      const byColor = new Map<string, string>();
+      for (const r of spriteRuns(rows, palette)) {
+        const d = `M${r.x * scale} ${r.y * scale}h${r.width * scale}v${scale}h-${r.width * scale}z`;
+        byColor.set(r.fill, (byColor.get(r.fill) ?? "") + d);
+      }
+      const paths = [...byColor].map(([fill, d]) => `<path fill="${fill}" d="${d}"/>`).join("");
+      return `<g id="f${tone}${layout}">${paths}</g>`;
+    })
+  ).join("");
+  const uses: string[] = [];
+  for (let row = 0; top + row * tile < height; row++) {
+    for (let col = 0; col * tile < width; col++) {
+      const { tone, layout } = floorSlab(col, row);
+      uses.push(`<use href="#f${tone}${layout}" x="${col * tile}" y="${top + row * tile}"/>`);
+    }
+  }
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" ` +
+    `shape-rendering="crispEdges"><defs>${slabs}</defs>${uses.join("")}</svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 }

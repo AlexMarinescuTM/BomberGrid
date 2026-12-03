@@ -37,12 +37,26 @@ export const POWERUP_STRIP_H = 26;
 /** Two 12px lines of 8px text. */
 export const FOOTER_H = 24;
 /**
- * The menu's ACHIEVEMENTS list. Eleven rows don't fit the frame at a readable
- * size, so the list scrolls inside this height: the menu's column leaves about
- * 420px once the heading, the unlocked count and BACK are in, and this keeps a
- * little slack.
+ * The menu's floor: the board's slabs drawn at 32px (their 16px art at 2x).
+ * 600px is 18.75 rows, so the rows start a little above the screen and are cut
+ * evenly at the top and the bottom.
  */
-export const ACHIEVEMENT_LIST_H = 400;
+export const MENU_TILE = 32;
+export const MENU_FLOOR_TOP = -(Math.ceil(SCREEN_HEIGHT / MENU_TILE) * MENU_TILE - SCREEN_HEIGHT) / 2;
+
+/**
+ * How far the menu's title sits below the frame's padding: just enough to centre
+ * it on the floor's second row of slabs, rather than squeezed against the top.
+ */
+export const MENU_TITLE_DROP = MENU_FLOOR_TOP + MENU_TILE * 1.5 - TITLE_H / 2 - FRAME_PADDING;
+
+/**
+ * The menu's ACHIEVEMENTS list. Eleven rows don't fit the frame at a readable
+ * size, so the list scrolls inside this height: under the lowered title, the
+ * menu's column leaves about 400px once the heading, the unlocked count and
+ * BACK are in, and this keeps a little slack.
+ */
+export const ACHIEVEMENT_LIST_H = 380;
 
 /**
  * A fixed line-height for the whole UI. Unitless, so each element gets a
