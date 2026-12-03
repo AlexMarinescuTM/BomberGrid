@@ -69,11 +69,16 @@ Implementing and verifying a change is not permission to commit it, and neither 
 
 **The menu** (`Menu.tsx`):
 - The main buttons are PLAY, PROGRESS, ACHIEVEMENTS, OPTIONS, CONTROLS and EXIT. Each of the middle four opens a screen in place of the buttons, under the same title, built on `SubScreen`: a heading, its rows, and BACK. Escape also goes back.
-- OPTIONS holds the settings (grid size, difficulty, sound). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, one under the other, in a Steam-style layout (the owner's request).
+- OPTIONS holds the settings (grid size, difficulty, sound) and a BACKGROUNDS button, which opens the BACKGROUNDS screen in place of OPTIONS (see below). PROGRESS shows the saved progress (see `progress.ts` below). ACHIEVEMENTS lists every achievement, one under the other, in a Steam-style layout (the owner's request).
   - Each row has its icon on the left, its name on top beside it, and a few-word `description` underneath. A locked one shows its icon greyed. A counted one that isn't done yet shows how far along it is on the right (`7/25`).
   - Eleven rows don't fit the frame, so the list scrolls inside the declared `ACHIEVEMENT_LIST_H` (`layout.ts`, 380px). It's focusable, so the keyboard can scroll it too.
     - It's the menu's tallest screen. A test in `test/layout.test.ts` adds up its heights against the column under the title and wants some slack, so lowering the title further or growing the list fails there first.
   - There is no hover tooltip any more: everything it showed is on the row.
+- **BACKGROUNDS** (`BackgroundsPanel`, opened from OPTIONS; BACK and Escape go back to OPTIONS, not the main buttons) lists the four backgrounds (see "Backgrounds" below), one button-row each, in the declared `BACKGROUND_ROW_H` (`layout.ts`, 56px).
+  - Each row shows the background's crate, rock, bomb and player at 32px on a strip of floor, then its name. The bomb and player are their first frame, and the 16px tiles are drawn at 2×.
+  - A locked row is disabled, its art greyed with `lockedPalette`. It says what unlocks it on two lines ("BEAT EASY ON" / "EVERY GRID SIZE"), and how many grid sizes are done on the right (`1/3`).
+  - The picked row is `aria-pressed`, ringed in gold, and says SELECTED. Picking one stays on the screen.
+  - A test in `test/layout.test.ts` checks the screen fits under the title, and that a row has room for its art and its two lines.
 - **The menu's background is the board's floor, still** (the owner's pick from a set of still options; the animated backdrop it replaced was turned down: "no more flying objects").
   - `MenuBackdrop.tsx` draws it behind every menu screen; the art is "the menu's floor" in `pixelArt.ts`.
   - The board's own slabs (`FLOOR_SPRITES`), laid out as the board lays them (`floorSlab`, which `floorImage` also uses), at 32px (`MENU_TILE`, a clean 2× of the 16px art).
@@ -84,19 +89,19 @@ Implementing and verifying a change is not permission to commit it, and neither 
   - The game and exit screens keep the plain dark.
 - **The title sits lower than the frame's padding** (the owner asked for it a bit further down): `MENU_TITLE_DROP` (19px) centres it on the floor's second row of slabs. It's worked out from the floor, so moving the floor moves the title with it. The buttons' column is centred in what's left below.
 - Every menu button, including BACK, uses `primaryButtonStyle`'s lettering and size (12px, 16px/24px padding), sized up from the in-game overlay buttons. Only the colour differs. A test pins that they match.
-- **Progress and achievements are saved; settings are not.** The rest of this list is about progress; achievements follow the same rules (see "Achievements").
+- **Progress, achievements and the beaten boards are saved; settings are not**, and that includes which background is picked. The rest of this list is about progress; achievements and the beaten boards follow the same rules (see "Achievements" and "Backgrounds").
   - `App` loads progress from `localStorage` on start.
   - When `Bomberman` reports a cleared stage through `onStageCleared`, `App` saves only if that stage is a new best for the difficulty.
   - **Several tabs share the one save.** A clear is applied to the save as it stands now (re-read with `loadProgress()`), never to the tab's own copy, so it can't wipe another tab's progress or undo its reset. A `storage` event listener keeps the menu in step with other tabs.
   - `Bomberman` re-reports a cleared stage whenever `onStageCleared` changes identity.
-    - `App` keeps that callback stable for the round (`useCallback` on the difficulty), and leaves state untouched when the progress didn't change (`isSameProgress`).
+    - `App` keeps that callback stable for the round (`useCallback` on the difficulty and grid size), and leaves state untouched when nothing changed (`isSameProgress`, `isSameBeatenBoards`).
     - Removing both turns a cleared stage into an infinite report → re-render → report loop. That was checked: the test run hangs rather than failing, so CI would hang too.
 
 ### Game logic vs rendering
 
 - **`useBombermanGame.ts`** owns all game state and rules: grid, player, enemies, bombs, pickups, power-ups, lives, win/lose, stages, pause, restart. `startStage(n)` builds a fresh round; `restart()` is `startStage(1)` and `nextStage()` is `startStage(stage + 1)`. It also listens for the gameplay keys (arrows/WASD, Space).
 - **`bomberman.tsx`** renders that state and owns the *UI-only* keys: P (pause), Esc (quit dialog), M (mute). Both P and the quit dialog pause through the hook's `setPaused`; `pausedByPlayer` remembers whether closing the dialog should land back on the pause.
-- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts` (how enemies pick a step, and dodging), `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts` (the board, the exit door's crate, and the enemy spawn points with their crate-free pockets), `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements").
+- **Pure modules** hold the rules the hook calls, each unit-tested on its own: `blast.ts` (footprint), `collision.ts` (walkability, contact on tweened positions), `enemyAI.ts` (how enemies pick a step, and dodging), `enemyKinds.ts` (the three enemy types: speed, chase chance, crate passing, step timing), `bombKick.ts`, `bombPickups.ts` (what crates drop), `powerUps.ts` (power-up kinds, enemy/heart drops, where death drops land), `roamingPowerUps.ts`, `crateBreaks.ts`, `gridGeneration.ts` (the board, the exit door's crate, and the enemy spawn points with their crate-free pockets), `progress.ts` (best stages cleared per difficulty, and loading and saving it under the `localStorage` key `bomber-grid:progress`; a missing, corrupt or blocked save just means no progress), `achievements.ts` (see "Achievements"), `backgrounds.ts` (see "Backgrounds").
 
 ### Conventions the hook depends on (read before changing it)
 
@@ -122,9 +127,42 @@ Implementing and verifying a change is not permission to commit it, and neither 
 - **`App`** owns the save. Every event (`onAchievementEvent` from the game, and the stage clear it already gets) is applied to the save as it stands now (`loadAchievements()`), never the tab's copy, like progress; a `storage` listener follows other tabs. Newly unlocked ones queue for the pop-up. Retroactive unlocks at start-up are silent.
 - **`AchievementToast`** is the pop-up: top-right corner of the screen, above the title row and clear of the HUD, ignoring the mouse, `ACHIEVEMENT_TOAST_MS` (3.5s) with a slide in and out, the chime once per pop-up. One shows at a time, keyed by id. Its `onDone` must stay stable (`useCallback` in `App`), or every `App` render restarts its timer; a test pins that. It sits outside the game screen's `.px-frozen`, so it keeps going while the game is paused.
 
+### Backgrounds
+
+- A background is a full set of the board's look: the crate, the rock, the bomb and the player. There are four (`BACKGROUND_IDS`):
+  - CLASSIC: the game's own art from `pixelArt.ts`.
+  - WORKSITE: a pine box, a granite boulder, a cherry bomb and a builder in a hard hat.
+  - WAREHOUSE: a taped cardboard box, a riveted steel plate, dynamite and a robot.
+  - RUINS: clay bricks, a mossy stone, a spiked mine and a hooded scout.
+- **`backgroundArt.ts`** holds the art. Each background is a `BackgroundArt`:
+  - two 16×16 builds each of the crate and the rock;
+  - the bomb's four 32×32 fuse frames;
+  - the player's four 32×32 idle frames;
+  - their palettes;
+  - the crate's debris colours (`debris`: the shards' outline, the chunks, and three splinter colours).
+
+  `CLASSIC_ART` just points at the `pixelArt.ts` exports.
+- **How the frames were made:**
+  - The new bombs burn down exactly like the classic one: the fuse and spark pixels of `BOMB_FUSE_FRAMES`, moved down to meet each casing's cap. The spark is the fire's `PAL` colours.
+  - The players idle on the classic beat: settle, breathe in, settle, blink. The robot doesn't breathe, so its antenna light comes on instead.
+  - Like the rest of the art, the rows were generated offline and then touched up; edit the rows.
+- **`backgrounds.ts`** (pure, unit-tested) holds the rest.
+  - `BACKGROUNDS`: each background's label, `unlockedBy` difficulty (null for CLASSIC), art, and its tile images made once at load (`crateImages`, `rockImages`).
+  - `tileImage(images, x, y)`: which build stands on a tile, the same `(x + 3y) % 2` alternation the classic tiles always used.
+  - The save (`BeatenBoards`): for each difficulty, the grid sizes it has been beaten on, in `GRID_SIZE_IDS` order, under the `localStorage` key `bomber-grid:beaten-boards`. `recordDifficultyBeaten` hands back the same object when nothing changed. A corrupt or blocked save means none, and unknown grid sizes are dropped.
+  - `isBackgroundUnlocked`, and `backgroundProgress` (the `2/3` on a locked row).
+- **`App`** owns the save, like progress:
+  - When `Bomberman` reports a clear of the last stage (`STAGES_PER_DIFFICULTY`), `App` records the round's difficulty and grid size on the save as it stands now (`loadBeatenBoards()`).
+  - A `storage` listener follows other tabs.
+  - `App` also holds the picked background, and only ever passes on one that's unlocked (CLASSIC otherwise, e.g. after another tab wipes storage).
+- **The game draws it:** `Bomberman` takes a `background` prop (default CLASSIC).
+  - The tiles, the bomb, the player and the crate shards use its art.
+  - The splinters keep their classic colours in the particle state (`SPLINTER_COLORS`, from `crateBreakExtras`), and the renderer swaps each for the background's by index, so the hook knows nothing of backgrounds.
+  - The HUD's bomb slots keep the classic 16×16 icon on every background.
+
 ### Art
 
-All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen). A blast tile's fireball is `BLAST_FILL`.
+All art lives in `pixelArt.ts` (and the backgrounds' sets in `backgroundArt.ts`, see "Backgrounds") as rows of palette letters, drawn by `PixelSprite` (sprites, as SVG rects) or `spriteDataUri` (tiles, as CSS background images). `AnimatedPixelSprite` steps a frame strip with the `px-sprite-strip` keyframe, which any screen that animates sprites must include in its `<style>` (`SPRITE_STRIP_KEYFRAMES`, used by the game screen). A blast tile's fireball is `BLAST_FILL`.
 
 - **Three sizes of art:**
   - **On the board, 32×32:** everything that stands on the board (player, the three enemy types, bombs with their fuse frames, bomb pickups, power-up drops, the exit door). The door is `DOOR_SHUT_SPRITE` and `DOOR_OPEN_SPRITE`: a green stone arch, so it reads as neither the blue rock nor the orange crates. Each enemy type has its own art, palette and idle loop in `ENEMY_ART`: the slime (`ENEMY_*`), the imp (`IMP_*`, a wingbeat) and the ghost (`GHOST_*`, a float). The HUD's enemy counter keeps the slime icon for every type. It is drawn at `spritePx`, a whole multiple of `SPRITE_UNIT` = 32 (`layout.ts`), which is 32 on every grid today, so the art is shown 1:1.
@@ -137,7 +175,7 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
     - The kill goals climb from a squashed slime (`PEST_ICON`) to a skull, a pair of bombs and a full blast.
     - TREASURE HUNTER is a chest, POWER TRIP a lightning bolt, and FULL BESTIARY a book.
     - COMPLETIONIST keeps the trophy cup (`TROPHY_ICON_SPRITE`, the star's gold ramp), which the unlock pop-up also draws. `TROPHY_COLORS_LOCKED` is just `lockedPalette(TROPHY_COLORS)`.
-  - **Tiles, 16×16:** floor, rock and crates, stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better. The menu's background reuses the floor slabs, tinted (see "The menu" above).
+  - **Tiles, 16×16:** floor, rock and crates (each background has its own rock and crates; the floor is shared), stretched to the tile size (46/38/32px) with `crispEdges`. They stay on the coarser grid because a tile is rarely a whole multiple of its art, and a coarser grid hides an uneven stretch better. The menu's background reuses the floor slabs, tinted (see "The menu" above).
 - **The 16-bit style** (everything follows it):
   - each material has its own 4–5 tone ramp, lit from the top-left
   - outlines are a dark shade of the material, not flat black (darkest on the shadow side)
@@ -154,6 +192,7 @@ All art lives in `pixelArt.ts` as rows of palette letters, drawn by `PixelSprite
     - thin splinters of light wood (`splinter` particles), flung further than the chunks and spinning, the only particles drawn rotated.
     - embers (`cinder` particles) that drift up and flicker out over about a second.
   - The splinters and embers come from `crateBreakExtras`, which is pure with an injectable `roll`.
+  - The shards' outline, the chunks and the splinters take the background's colours (`debris` in "Backgrounds").
   - The owner turned down a scorch mark left on the floor and screen shake.
   - The effects carry `data-fx` attributes, which `test/crateEffects.test.tsx` reads.
 - **The mute symbol (`SOUND_OFF_SPRITE`) is deliberately flat:** it's a UI glyph that sits with the text, not an object in the world.
@@ -273,6 +312,21 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
     - a list, one under the other
     - each achievement with its own icon on the left, its name top right and a few-word description bottom right
     - locked ones greyed
+- **Backgrounds** (OPTIONS → BACKGROUNDS; `backgrounds.ts`): CLASSIC is there from the start. The other three are locked until their difficulty is beaten on every grid size. The owner's mapping, where "medium" means NORMAL:
+
+  | Background | Unlocked by beating |
+  |---|---|
+  | WORKSITE | EASY on SMALL, MEDIUM and LARGE |
+  | WAREHOUSE | NORMAL on SMALL, MEDIUM and LARGE |
+  | RUINS | HARD on SMALL, MEDIUM and LARGE |
+
+  - "Beating" a difficulty on a grid size means clearing all 3 of its stages in one run on that grid size, the same as finishing it for its achievement.
+  - The owner asked for this design: a BACKGROUNDS button in OPTIONS, showing all four, three of them locked.
+  - **Judgement calls, not the owner's explicit choices:**
+    - The names WORKSITE, WAREHOUSE and RUINS.
+    - Unlocks are permanent: RESET PROGRESS doesn't take one back, and doesn't wipe the beaten boards.
+    - The pick isn't saved, like the other settings.
+    - Progress saved before backgrounds existed can't count, since it never recorded the grid size.
 - **Lives:** easy and normal start with 3, hard with 2. No difficulty may start above `MAX_LIVES` (3): the HUD draws exactly that many hearts and hearts only top up to it, so an extra life would be invisible. A test enforces this.
 
 ## Testing
@@ -286,6 +340,7 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - The settings are behind OPTIONS, so tests pick them with `inOptions(...)`, which opens OPTIONS, picks, and goes BACK.
   - `localStorage` is cleared before each test, so saved progress never leaks between tests.
   - The progress tests clear stages fast with the same door-beside-spawn trick as `stages.test.tsx`.
+  - The background tests use the same trick to beat a difficulty on each grid size, and check that the picked background's art is what the game draws.
   - The achievement tests make a real kill: a fake board with one enemy sealed beside spawn (its only way out is the bomb's tile, and enemies never step on bombs), then Space, two steps south and the fuse. That describe runs on fake timers, unlike the rest of the file, and puts the real `makeGrid` back afterwards because the shared `beforeEach` only clears its calls.
 - `test/useAchievementTracker.test.tsx` drives the tracker with plain props (enemies going down, power-ups coming and going, new rounds), including under StrictMode. `test/AchievementToast.test.tsx` checks the chime plays once under StrictMode and the timing.
 - `test/MenuBackdrop.test.tsx` decodes the menu's floor image and checks it:
@@ -295,6 +350,14 @@ Don't "fix" these without asking. Constants live in `bomberman.types.ts`, `power
   - the title sits centred on the floor's second row.
 
   How it looks was checked in a browser.
+- `test/backgrounds.test.ts` covers the unlock rules, the save and `tileImage`. It also holds every background's art to the art rules:
+  - sizes and frame counts, and a colour for every glyph;
+  - `#rrggbb` colours (`lockedPalette` needs them);
+  - the casing still across the fuse frames (only fuse and spark pixels change), with the spark moving in toward the cap;
+  - the idle loop's settle, change, settle, change beat;
+  - no two backgrounds sharing a drawing.
+
+  The "BACKGROUNDS" tests in `test/Menu.test.tsx` cover the screen. "backgrounds on screen" in `test/bomberman.test.tsx` checks the board draws each background's tiles, player and bomb, pixel run for pixel run, and the sprite-scale check runs on each one. "a crate breaking, in each background" in `test/crateEffects.test.tsx` checks the shards and debris. How the screen and the boards look was checked in a browser.
 - `test/exitDoor.test.tsx` renders the real game with the door placed beside spawn, so it is uncovered from the first frame. It checks the door is drawn shut and open, and at 32×32.
 - `test/stages.test.tsx` uses the same trick, plus every enemy already dead, so one step east clears a stage. It drives the HUD counter and the end-of-stage overlays through real clicks.
 - **Component tests on fake timers: advance one phase per `act()`.** The game only switches some frame loops on after a render (the death animation, for one). One long `vi.advanceTimersByTime` inside a single `act()` never re-renders, so a death or respawn in the middle silently never happens. The hook tests' `advanceGame` is one phase per call for the same reason.

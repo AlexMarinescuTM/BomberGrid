@@ -59,6 +59,14 @@ export const MENU_TITLE_DROP = MENU_FLOOR_TOP + MENU_TILE * 1.5 - TITLE_H / 2 - 
 export const ACHIEVEMENT_LIST_H = 380;
 
 /**
+ * One row of the menu's BACKGROUNDS screen: the background's crate, rock, bomb
+ * and player at 32px on a strip of floor (40px with its frame), with room above
+ * and below. Four of them, the heading and BACK fit the column with plenty to
+ * spare.
+ */
+export const BACKGROUND_ROW_H = 56;
+
+/**
  * A fixed line-height for the whole UI. Unitless, so each element gets a
  * multiple of its own font-size, and explicit so no stylesheet outside the game
  * -- or difference in how a platform reads the pixel font's metrics -- can

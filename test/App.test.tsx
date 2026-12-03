@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { GRID_SIZES } from "../src/gameSettings";
 import { PROGRESS_STORAGE_KEY } from "../src/progress";
+import { BACKGROUNDS, BEATEN_BOARDS_STORAGE_KEY } from "../src/backgrounds";
 import { ACHIEVEMENTS, ACHIEVEMENTS_STORAGE_KEY } from "../src/achievements";
 import type { AchievementId, AchievementSave } from "../src/achievements";
 import { ACHIEVEMENT_TOAST_MS } from "../src/AchievementToast";
@@ -328,6 +329,186 @@ describe("progress: cleared stages show on the menu's PROGRESS screen", () => {
 
     click("PROGRESS");
     expect(progressRow("NORMAL")).toBe("NORMAL2/3");
+  });
+});
+
+describe("backgrounds: beating a difficulty on every grid size unlocks one", () => {
+  /** The door uncovered beside spawn and every enemy already dead: one step east clears a stage. */
+  function makeStagesQuickToClear() {
+    vi.mocked(chooseDoorTile).mockReturnValue({ x: 2, y: 1 });
+    vi.mocked(makeEnemies).mockImplementation((grid, kinds) =>
+      realGeneration.makeEnemies(grid, kinds).map((e) => ({ ...e, state: "dead" as const }))
+    );
+  }
+  /** PLAY, clear all three stages of whatever is picked, and back to the menu. */
+  function beatAllThreeStages() {
+    click("PLAY");
+    tapKey("ArrowRight");
+    click("NEXT STAGE");
+    tapKey("ArrowRight");
+    click("NEXT STAGE");
+    tapKey("ArrowRight");
+    click("MAIN MENU");
+  }
+  const ALL_SIZES = ["small", "medium", "large"];
+  const saved = () => JSON.parse(localStorage.getItem(BEATEN_BOARDS_STORAGE_KEY) ?? "null");
+  /** Another tab writing the shared save. Writing doesn't fire `storage` in the tab that wrote it. */
+  const anotherTabSaves = (beaten: object) => localStorage.setItem(BEATEN_BOARDS_STORAGE_KEY, JSON.stringify(beaten));
+  const openBackgrounds = () => {
+    click("OPTIONS");
+    click("BACKGROUNDS");
+  };
+  /** BACK to OPTIONS, then BACK to the main buttons. */
+  const leaveBackgrounds = () => {
+    click("BACK");
+    click("BACK");
+  };
+  const background = (label: string) => screen.getByRole<HTMLButtonElement>("button", { name: label });
+  const shownProgress = (label: string) => background(label).querySelector('[aria-label="progress"]')?.textContent ?? null;
+  /** Every background image on screen: the board's tiles among them. */
+  const imagesDrawn = () =>
+    new Set([...document.querySelectorAll<HTMLElement>("div")].map((d) => d.style.backgroundImage).filter(Boolean));
+
+  it("finishing all three stages records the grid size it was played on", () => {
+    makeStagesQuickToClear();
+    render(<App />);
+    inOptions(() => click("previous difficulty")); // NORMAL -> EASY, on MEDIUM
+    beatAllThreeStages();
+    expect(saved()).toEqual({ easy: ["medium"], normal: [], hard: [] });
+  });
+
+  it("clearing fewer than all three records nothing", () => {
+    makeStagesQuickToClear();
+    render(<App />);
+    click("PLAY");
+    tapKey("ArrowRight");
+    click("NEXT STAGE");
+    tapKey("ArrowRight"); // two of three
+    click("MAIN MENU");
+    expect(saved()).toBeNull();
+  });
+
+  it("beating EASY on SMALL, MEDIUM and LARGE unlocks WORKSITE, and nothing before the last", () => {
+    makeStagesQuickToClear();
+    render(<App />);
+    inOptions(() => {
+      click("previous difficulty"); // NORMAL -> EASY
+      click("previous grid size"); // MEDIUM -> SMALL
+    });
+    beatAllThreeStages();
+    inOptions(() => click("next grid size")); // SMALL -> MEDIUM
+    beatAllThreeStages();
+
+    openBackgrounds();
+    expect(background("WORKSITE").disabled).toBe(true);
+    expect(shownProgress("WORKSITE")).toBe("2/3");
+    leaveBackgrounds();
+
+    inOptions(() => click("next grid size")); // MEDIUM -> LARGE
+    beatAllThreeStages();
+
+    openBackgrounds();
+    expect(background("WORKSITE").disabled).toBe(false);
+    expect(background("WAREHOUSE").disabled).toBe(true); // NORMAL hasn't been beaten anywhere
+    expect(background("RUINS").disabled).toBe(true);
+    expect(saved()).toEqual({ easy: ALL_SIZES, normal: [], hard: [] });
+  });
+
+  it("the boards beaten are saved, so an unlock is still there after a reload", () => {
+    anotherTabSaves({ easy: [], normal: ALL_SIZES, hard: ["small"] }); // as left by an earlier visit
+    render(<App />);
+    openBackgrounds();
+    expect(background("WAREHOUSE").disabled).toBe(false);
+    expect(background("RUINS").disabled).toBe(true);
+    expect(shownProgress("RUINS")).toBe("1/3");
+  });
+
+  it("the background picked is the one the game draws: its crates, rock, bomb and player", () => {
+    anotherTabSaves({ easy: [], normal: ALL_SIZES, hard: [] });
+    render(<App />);
+    openBackgrounds();
+    click("WAREHOUSE");
+    expect(background("WAREHOUSE").getAttribute("aria-pressed")).toBe("true");
+    leaveBackgrounds();
+    click("PLAY");
+
+    const images = imagesDrawn();
+    const { warehouse, classic } = BACKGROUNDS;
+    for (const image of warehouse.rockImages) expect(images.has(image)).toBe(true);
+    expect(warehouse.crateImages.some((image) => images.has(image))).toBe(true);
+    for (const image of [...classic.rockImages, ...classic.crateImages]) expect(images.has(image)).toBe(false);
+    // the robot's eyes are a colour only its art uses
+    const fills = new Set([...document.querySelectorAll("rect")].map((r) => r.getAttribute("fill")));
+    expect(fills.has(warehouse.art.playerColors.i)).toBe(true);
+  });
+
+  it("starts on CLASSIC, keeps a pick from round to round, but doesn't save it", () => {
+    anotherTabSaves({ easy: ALL_SIZES, normal: [], hard: [] });
+    const { unmount } = render(<App />);
+    openBackgrounds();
+    expect(background("CLASSIC").getAttribute("aria-pressed")).toBe("true");
+    click("WORKSITE");
+    leaveBackgrounds();
+    click("PLAY");
+    quitToMenu();
+    openBackgrounds();
+    expect(background("WORKSITE").getAttribute("aria-pressed")).toBe("true");
+    unmount(); // like the other settings, it's gone with the tab
+
+    render(<App />);
+    openBackgrounds();
+    expect(background("CLASSIC").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("RESET PROGRESS locks nothing again", () => {
+    localStorage.setItem(PROGRESS_STORAGE_KEY, JSON.stringify({ easy: 3, normal: 0, hard: 0 }));
+    anotherTabSaves({ easy: ALL_SIZES, normal: [], hard: [] });
+    render(<App />);
+    click("PROGRESS");
+    click("RESET PROGRESS");
+    click("YES");
+    click("BACK");
+
+    openBackgrounds();
+    expect(background("WORKSITE").disabled).toBe(false);
+    expect(saved()).toEqual({ easy: ALL_SIZES, normal: [], hard: [] });
+  });
+
+  describe("with the game open in more than one tab", () => {
+    it("beating a board here keeps what another tab saved since this one opened", () => {
+      makeStagesQuickToClear();
+      render(<App />); // loads nothing
+      anotherTabSaves({ easy: ["small"], normal: [], hard: ["large"] });
+      inOptions(() => click("previous difficulty")); // EASY, on MEDIUM
+      beatAllThreeStages();
+      expect(saved()).toEqual({ easy: ["small", "medium"], normal: [], hard: ["large"] });
+    });
+
+    it("the menu shows a background unlocked in another tab, without a reload", () => {
+      render(<App />);
+      openBackgrounds();
+      expect(background("RUINS").disabled).toBe(true);
+
+      anotherTabSaves({ easy: [], normal: [], hard: ALL_SIZES });
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: BEATEN_BOARDS_STORAGE_KEY }));
+      });
+      expect(background("RUINS").disabled).toBe(false);
+    });
+
+    it("falls back to CLASSIC if the save is wiped from under a picked background", () => {
+      anotherTabSaves({ easy: [], normal: [], hard: ALL_SIZES });
+      render(<App />);
+      openBackgrounds();
+      click("RUINS");
+
+      localStorage.clear(); // another tab clears storage
+      act(() => {
+        window.dispatchEvent(new StorageEvent("storage", { key: null }));
+      });
+      expect(background("RUINS").disabled).toBe(true);
+      expect(background("CLASSIC").getAttribute("aria-pressed")).toBe("true");
+    });
   });
 });
 

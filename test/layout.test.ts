@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACHIEVEMENT_LIST_H,
+  BACKGROUND_ROW_H,
   BOARD_MAX_H,
   BOARD_MAX_W,
   FOOTER_H,
@@ -44,6 +45,22 @@ describe("the fixed screen", () => {
     const achievements = line(12) + 4 + line(9) + ACHIEVEMENT_LIST_H + (line(12) + 32) + 14 * 3;
     const column = SCREEN_HEIGHT - FRAME_PADDING * 2 - MENU_TITLE_DROP - TITLE_H - FRAME_GAP;
     expect(column - achievements).toBeGreaterThanOrEqual(10);
+  });
+
+  // Its sizes are Menu.tsx's too: the heading, four background rows and BACK.
+  it("fits the BACKGROUNDS screen under the title, with some slack", () => {
+    const line = (px: number) => px * UI_LINE_HEIGHT;
+    const backgrounds = line(12) + 4 + BACKGROUND_ROW_H * 4 + (line(12) + 32) + 14 * 5;
+    const column = SCREEN_HEIGHT - FRAME_PADDING * 2 - MENU_TITLE_DROP - TITLE_H - FRAME_GAP;
+    expect(column - backgrounds).toBeGreaterThanOrEqual(10);
+  });
+
+  // A row holds a strip of four 32px sprites (4px apart, 4px of floor round
+  // them), beside the name (10px text) over two lines of 8px text, 6px apart.
+  it("gives a BACKGROUNDS row room for its art and its words", () => {
+    const line = (px: number) => px * UI_LINE_HEIGHT;
+    expect(BACKGROUND_ROW_H).toBeGreaterThanOrEqual(32 + 4 * 2 + 8);
+    expect(BACKGROUND_ROW_H).toBeGreaterThanOrEqual(line(10) + 6 + line(8) * 2 + 8);
   });
 });
 

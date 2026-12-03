@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Bomberman from "./bomberman";
 import Menu from "./Menu";
-import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS } from "./gameSettings";
+import { DEFAULT_AUDIO_SETTINGS, DEFAULT_SETTINGS, STAGES_PER_DIFFICULTY } from "./gameSettings";
 import type { AudioSettings, GameSettings } from "./gameSettings";
 import {
   FRAME_PADDING,
@@ -31,6 +31,16 @@ import {
 import type { AchievementEvent, AchievementId, AchievementSave } from "./achievements";
 import AchievementToast from "./AchievementToast";
 import { isDesktopApp } from "./desktop";
+import {
+  BEATEN_BOARDS_STORAGE_KEY,
+  DEFAULT_BACKGROUND,
+  isBackgroundUnlocked,
+  isSameBeatenBoards,
+  loadBeatenBoards,
+  recordDifficultyBeaten,
+  saveBeatenBoards,
+} from "./backgrounds";
+import type { BackgroundId, BeatenBoards } from "./backgrounds";
 
 type Screen = "menu" | "playing" | "exited";
 
@@ -122,6 +132,12 @@ function App() {
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(DEFAULT_AUDIO_SETTINGS);
   // the player's best on each difficulty, read once from this browser's save
   const [progress, setProgress] = useState<Progress>(() => loadProgress());
+  // the grid sizes each difficulty has been beaten on, which unlock the backgrounds
+  const [beatenBoards, setBeatenBoards] = useState<BeatenBoards>(() => loadBeatenBoards());
+  // the background picked on the menu; not saved, like the other settings
+  const [pickedBackground, setPickedBackground] = useState<BackgroundId>(DEFAULT_BACKGROUND);
+  // only ever one that's unlocked (a save wiped from another tab could take it away)
+  const background = isBackgroundUnlocked(beatenBoards, pickedBackground) ? pickedBackground : DEFAULT_BACKGROUND;
 
   /**
    * A stage of the current difficulty was cleared: remember it, and save it if
@@ -129,8 +145,11 @@ function App() {
    * tab's copy: another tab may have saved progress, or reset it, since this
    * one loaded, and writing this tab's stale copy back would undo that.
    *
+   * Clearing the last stage beats the difficulty on this grid size, which
+   * counts towards its background; that is saved the same way.
+   *
    * The game re-reports a cleared stage whenever this function changes, so it
-   * is kept stable for the round (it only changes with the difficulty), and it
+   * is kept stable for the round (it only changes with the settings), and it
    * leaves state untouched when nothing changed. Either one alone stops a
    * report -> re-render -> report loop; both keep it from ever coming back.
    */
@@ -175,19 +194,27 @@ function App() {
       const next = recordStageCleared(saved, settings.difficulty, stage);
       if (next !== saved) saveProgress(next);
       setProgress((current) => (isSameProgress(current, next) ? current : next));
+      if (stage >= STAGES_PER_DIFFICULTY) {
+        const savedBoards = loadBeatenBoards();
+        const nextBoards = recordDifficultyBeaten(savedBoards, settings.difficulty, settings.gridSize);
+        if (nextBoards !== savedBoards) saveBeatenBoards(nextBoards);
+        setBeatenBoards((current) => (isSameBeatenBoards(current, nextBoards) ? current : nextBoards));
+      }
       // finishing a difficulty unlocks its achievement; this is idempotent, so
       // the game reporting the same clear again unlocks nothing twice
       recordAchievementEvent({ type: "stageCleared" });
     },
-    [settings.difficulty, recordAchievementEvent]
+    [settings.difficulty, settings.gridSize, recordAchievementEvent]
   );
 
-  // Another tab saving or resetting progress, or unlocking achievements: show
-  // it here too. (A null key is the whole of storage being cleared.)
+  // Another tab saving or resetting progress, unlocking achievements or
+  // beating a board: show it here too. (A null key is the whole of storage
+  // being cleared.)
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (e.key === null || e.key === PROGRESS_STORAGE_KEY) setProgress(loadProgress());
       if (e.key === null || e.key === ACHIEVEMENTS_STORAGE_KEY) setAchievements(loadAchievements());
+      if (e.key === null || e.key === BEATEN_BOARDS_STORAGE_KEY) setBeatenBoards(loadBeatenBoards());
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
@@ -212,6 +239,7 @@ function App() {
           onChangeAudioSettings={setAudioSettings}
           onStageCleared={recordStageClear}
           onAchievementEvent={recordAchievementEvent}
+          background={background}
         />
       ) : screen === "exited" ? (
         <ExitScreen onBackToMenu={() => setScreen("menu")} />
@@ -224,6 +252,9 @@ function App() {
           onChangeSettings={setSettings}
           audioSettings={audioSettings}
           onChangeAudioSettings={setAudioSettings}
+          beatenBoards={beatenBoards}
+          background={background}
+          onChangeBackground={setPickedBackground}
           onPlay={() => setScreen("playing")}
           // the desktop app can really quit: closing its only window ends it
           onExit={() => (isDesktopApp() ? window.close() : setScreen("exited"))}

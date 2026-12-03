@@ -1721,6 +1721,11 @@ export const BOMB_COLORS_DIM: Record<string, string> = {
 // edge hard. They stay on the coarser 16x16 grid on purpose: a tile is rarely
 // a whole multiple of its art, and the coarser the grid, the less an uneven
 // stretch shows. They are shaded by the same rules as the sprites.
+//
+// The rock and crates here (with the bomb and the player above) are the CLASSIC
+// background. The board draws whichever background is picked through
+// backgrounds.ts, which also alternates each tile's two builds (tileImage); the
+// other backgrounds' art is in backgroundArt.ts.
 
 // --- solid rock -------------------------------------------------------------
 // The unbreakable tiles: a stone block with its corners knocked off, bevelled
@@ -1777,21 +1782,6 @@ export const WALL_COLORS: Record<string, string> = {
   d: "#6c7bb3", // light
   e: "#a1aedb", // highlight
 };
-
-const WALL_IMAGES = WALL_SPRITES.map((rows) => spriteDataUri(rows, WALL_COLORS));
-
-/** Which way the rock on a given tile happens to have split. */
-export function wallImage(x: number, y: number): string {
-  const n = WALL_IMAGES.length;
-  return WALL_IMAGES[(((x + 3 * y) % n) + n) % n];
-}
-
-export function wallTileStyle(x: number, y: number): CSSProperties {
-  return {
-    backgroundImage: wallImage(x, y),
-    backgroundSize: "100% 100%",
-  };
-}
 
 // --- breakable crates -------------------------------------------------------
 // A wooden crate: a frame of boards lit along the top and left, horizontal
@@ -1901,22 +1891,6 @@ export function spriteDataUri(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" ` +
     `shape-rendering="crispEdges">${rects}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
-}
-
-const CRATE_IMAGES = CRATE_SPRITES.map((rows) => spriteDataUri(rows, CRATE_COLORS));
-
-/** Which of the two crate builds stands on a given tile. */
-export function crateImage(x: number, y: number): string {
-  const n = CRATE_IMAGES.length;
-  return CRATE_IMAGES[(((x + 3 * y) % n) + n) % n];
-}
-
-export function brickTileStyle(x: number, y: number): CSSProperties {
-  return {
-    backgroundImage: crateImage(x, y),
-    // stretched to the tile, whatever size the grid makes it
-    backgroundSize: "100% 100%",
-  };
 }
 
 // --- floor -------------------------------------------------------------------

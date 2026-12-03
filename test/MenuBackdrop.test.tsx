@@ -24,6 +24,7 @@ import {
   spriteRuns,
 } from "../src/pixelArt";
 import { NO_PROGRESS } from "../src/progress";
+import { NO_BEATEN_BOARDS } from "../src/backgrounds";
 
 vi.mock("../src/sfx", () => ({ playSfx: vi.fn(), unlockAudio: vi.fn(), setSoundEnabled: vi.fn() }));
 
@@ -152,6 +153,9 @@ describe("on the menu", () => {
         onChangeSettings={vi.fn()}
         audioSettings={DEFAULT_AUDIO_SETTINGS}
         onChangeAudioSettings={vi.fn()}
+        beatenBoards={NO_BEATEN_BOARDS}
+        background="classic"
+        onChangeBackground={vi.fn()}
         onPlay={vi.fn()}
         onExit={vi.fn()}
       />
